@@ -1,9 +1,11 @@
 # Rewriting Beatseam in Rust
 
 Status: **in progress**. Phase 0 and Phase 1 are complete (`crates/`, including `beatseam-viewmodel` and
-`beatseam-fixtures`); Phases 2–5 are still to do. It covers the client apps and the server. The phases below are ordered
-so that each one ends in something shippable or in a clear go/no-go decision, and the existing React Native apps keep
-shipping until each platform's Rust app reaches parity.
+`beatseam-fixtures`). Phase 2 is in progress: the server conformance suite is target-agnostic
+(`packages/conformance`) and runs against the TS server; `beatseam-server` and the rest of Phases 2-5 are still to
+do. It covers the client apps and the server. The phases below are ordered so that each one ends in something
+shippable or in a clear go/no-go decision, and the existing React Native apps keep shipping until each platform's
+Rust app reaches parity.
 
 ## Goals
 
@@ -512,7 +514,8 @@ real server. Useful for debugging forever after, and proof that core works witho
 
 1. Make the conformance suite target-agnostic: the server API tests run against a URL, with the in-process hooks
    (clock, scan stack) behind a small test-hook interface both servers implement. Run it against the TS server first
-   so it is known-good.
+   so it is known-good. **(done: `packages/conformance` + `apps/server/test/conformance/tsBackend.ts`; TS-only
+   legacy/Last.fm tests stay in `apps/server/test`.)**
 2. Scaffold `beatseam-server` as a Laravel Rust app on the existing schema. Use the framework for routing, middleware
    (sessions + CSRF, request limits), typed validation, rate limiting, its ORM (models, query builder, migrations and
    `db::query!` queries), queues, scheduler, storage and tests; no separate ORM or SQL abstraction layer. Then:

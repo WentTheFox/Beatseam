@@ -14,7 +14,9 @@ export default async function setup(): Promise<void> {
   } finally {
     await admin.end();
   }
-  execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], {
+  // Run Prisma's own CLI entry through this Node process rather than spawning `pnpm`,
+  // which isn't an executable on Windows (only a .ps1/.cmd shim).
+  execFileSync(process.execPath, ['node_modules/prisma/build/index.js', 'migrate', 'deploy'], {
     env: { ...process.env, DATABASE_URL: TEST_DATABASE_URL },
     stdio: 'inherit',
   });

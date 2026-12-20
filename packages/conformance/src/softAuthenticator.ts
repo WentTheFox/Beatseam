@@ -19,7 +19,6 @@ function cbor(value: Cbor): Buffer {
 const b64u = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64url');
 const sha256 = (data: Uint8Array | string) => createHash('sha256').update(data).digest();
 
-/** What `PublicKeyCredentialCreationOptionsJSON`/`RequestOptionsJSON` carry that the authenticator needs. */
 interface ChallengeOptions {
   challenge: string;
 }
@@ -68,9 +67,9 @@ export class SoftAuthenticator {
     const userVerified = opts.userVerified ?? true;
     this.userHandle = options.user?.id ? Buffer.from(options.user.id, 'base64url') : this.userHandle;
     const coseKey = new Map<Cbor, Cbor>([
-      [1, 2], // kty: EC2
-      [3, -7], // alg: ES256
-      [-1, 1], // crv: P-256
+      [1, 2],
+      [3, -7],
+      [-1, 1],
       [-2, Buffer.from(this.publicJwk.x, 'base64url')],
       [-3, Buffer.from(this.publicJwk.y, 'base64url')],
     ]);
@@ -82,7 +81,7 @@ export class SoftAuthenticator {
       sha256(this.site.rpId),
       Buffer.from([this.flags(0x40, userVerified)]),
       counter,
-      Buffer.alloc(16), // AAGUID
+      Buffer.alloc(16),
       credentialIdLength,
       this.credentialId,
       cbor(coseKey),
