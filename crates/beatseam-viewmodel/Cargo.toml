@@ -1,0 +1,14 @@
+[package]
+name = "beatseam-viewmodel"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Per-screen view models, actions and design tokens shared by every Beatseam UI (no UI toolkit)."
+
+[dependencies]
+beatseam-core = { path = "../beatseam-core" }
+beatseam-app = { path = "../beatseam-app" }
+beatseam-server-mode = { path = "../beatseam-server-mode" }
+
+[dev-dependencies]
+beatseam-core = { path = "../beatseam-core", features = ["test-support"] }

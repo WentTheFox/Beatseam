@@ -572,6 +572,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "beatseam-fixtures"
+version = "0.0.0"
+dependencies = [
+ "beatseam-app",
+ "beatseam-core",
+ "beatseam-server-mode",
+ "beatseam-viewmodel",
+]
+
+[[package]]
 name = "beatseam-native"
 version = "0.0.0"
 dependencies = [
@@ -642,6 +652,15 @@ dependencies = [
  "beatseam-core",
  "lofty",
  "serde_json",
+]
+
+[[package]]
+name = "beatseam-viewmodel"
+version = "0.0.0"
+dependencies = [
+ "beatseam-app",
+ "beatseam-core",
+ "beatseam-server-mode",
 ]
 
 [[package]]

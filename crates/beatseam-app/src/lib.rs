@@ -36,7 +36,7 @@ pub use task_notifications::{DONE_AUTO_DISMISS_MS, TaskNotificationSync};
 pub use ticker::{BACKGROUND_TICK_MS, BackgroundTicks, PLAYBACK_TICK_MS, PlaybackTicker, PlaybackTickerOptions, is_playback_active};
 
 /// Everything the UI reads.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct AppState {
     pub settings: SettingsState,
     pub notifications: NotificationsState,
