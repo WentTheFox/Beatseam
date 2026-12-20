@@ -9,6 +9,7 @@
     "start": "node dist/main.js",
     "typecheck": "prisma generate && tsc --noEmit",
     "test": "vitest run",
+    "test:conformance:rust": "vitest run --config vitest.rust.config.ts",
     "generate": "prisma generate",
     "dev": "tsup --watch --onSuccess \"node dist/main.js\"",
     "migrate": "prisma migrate deploy"
