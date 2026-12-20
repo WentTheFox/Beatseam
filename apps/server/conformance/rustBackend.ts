@@ -129,7 +129,9 @@ export function createRustBackend(): ConformanceBackend {
     });
 
     const server: Running = { url, clockMs: 0 };
+    const pendingScans = new Set<Promise<unknown>>();
     const kill = async () => {
+      await Promise.allSettled([...pendingScans]);
       if (child.exitCode !== null) return;
       const exited = once(child, 'exit');
       child.kill();
@@ -156,7 +158,14 @@ export function createRustBackend(): ConformanceBackend {
         if (ownsDataDir) await rm(dataDir, { recursive: true, force: true });
       },
       scan: async () => {
-        await postTestHook(server, 'scan');
+        const pending = postTestHook(server, 'scan');
+        pendingScans.add(pending);
+        void pending.catch(() => undefined);
+        try {
+          await pending;
+        } finally {
+          pendingScans.delete(pending);
+        }
       },
       waitForScan: async () => {
         await postTestHook(server, 'wait-for-scan');

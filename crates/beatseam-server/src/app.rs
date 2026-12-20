@@ -4,19 +4,22 @@ use laravel::http::middleware::{
 };
 use laravel::{Application, db};
 
+use crate::auth::AuthService;
 use crate::http::middleware::Hardening;
 use crate::routes;
 
 db::migrations!(fn migrations = "database/migrations");
 
 pub fn configure() -> ApplicationBuilder {
-    Application::configure()
+    let builder = Application::configure()
         .with_migrations(migrations())
         .with_routing(|routing, _| {
             routing
                 .web(routes::web::routes)
                 .api(routes::api::routes)
                 .api_prefix("/api/v1")
+                .routes(routes::pages::routes)
+                .routes(routes::webapp::routes)
                 .health("/up");
             #[cfg(feature = "test-hooks")]
             routing.routes(routes::test_hooks::routes);
@@ -32,6 +35,55 @@ pub fn configure() -> ApplicationBuilder {
                 .remove::<ConvertEmptyStringsToNull>()
                 .trust_hosts(["*"])
                 .append(Hardening);
+        });
+
+    crate::auth::configure(builder)
+        .with_services(|app| {
+            app.singleton(async |app| {
+                let config = app.config();
+                let beatseam = config.section::<crate::config::BeatseamConfig>();
+                let files = crate::library::files::ServerFileAccess::new(
+                    beatseam.library_root.clone(),
+                    beatseam.lyrics_roots.clone(),
+                );
+                Ok(crate::library::service::LibraryState::new(
+                    files,
+                    crate::library::store::ServerStore::new(),
+                ))
+            });
+            app.singleton(async |app| {
+                let config = app.config();
+                let beatseam = config.section::<crate::config::BeatseamConfig>();
+                let files = std::sync::Arc::new(crate::library::files::ServerFileAccess::new(
+                    beatseam.library_root.clone(),
+                    beatseam.lyrics_roots.clone(),
+                ));
+                let store = std::sync::Arc::new(crate::library::store::ServerStore::new());
+                Ok(crate::scanner::service::ScannerService::new(
+                    files,
+                    store,
+                    beatseam.scan_workers,
+                    beatseam.scan_max_attempts,
+                    beatseam.scan_backoff_ms,
+                    beatseam.test_fail_analysis.clone(),
+                    beatseam.scan_on_start,
+                ))
+            });
+        })
+        .booted(async |app| {
+            let auth = app.resolve::<AuthService>().await?;
+            auth.bootstrap().await;
+            let scanner = app.resolve::<crate::scanner::service::ScannerService>().await?;
+            if scanner.scan_on_start {
+                let scanner = scanner.clone();
+                laravel::task::background(async move {
+                    if let Err(error) = scanner.scan_all().await {
+                        tracing::error!("Startup scan failed: {error}");
+                    }
+                    Ok(())
+                })?;
+            }
+            Ok(())
         })
 }
 

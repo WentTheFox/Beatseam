@@ -29,7 +29,7 @@ pub async fn find_unplaylisted_tracks<F: FileAccess, S: LibraryStore>(
     file_access: &F,
     store: &S,
     root_id: &str,
-    mut on_progress: Option<&mut dyn FnMut(TaskProgress)>,
+    mut on_progress: Option<&mut (dyn FnMut(TaskProgress) + Send)>,
 ) -> Result<Vec<TrackRecord>, LibraryError> {
     let playlists = store.list_playlists(root_id).await?;
     let existing_tracks = store.list_tracks(root_id).await?;

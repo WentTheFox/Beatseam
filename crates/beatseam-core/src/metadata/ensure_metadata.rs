@@ -157,18 +157,20 @@ impl<F: FileAccess, S: LibraryStore, T: TagReader, H: HttpTransport, R: CoverArt
     // The lock is released (`drop(in_flight)`) before the await; clippy can't see that through the early return.
     #[allow(clippy::await_holding_lock)]
     pub async fn ensure_track_metadata(&self, file: &FileRef, force_refresh: bool) -> Result<TrackMetadata, MetadataError> {
-        let flight = {
+        let (flight, leader) = {
             let mut in_flight = self.in_flight.lock().unwrap();
             if let Some(existing) = in_flight.get(&file.id) {
-                let existing = existing.clone();
-                drop(in_flight);
-                existing.done.wait().await;
-                return existing.result.lock().unwrap().clone().unwrap_or(Err(MetadataError::ReadAbandoned));
+                (existing.clone(), false)
+            } else {
+                let flight = Arc::new(Flight { done: Gate::new(), result: Mutex::new(None) });
+                in_flight.insert(file.id.clone(), flight.clone());
+                (flight, true)
             }
-            let flight = Arc::new(Flight { done: Gate::new(), result: Mutex::new(None) });
-            in_flight.insert(file.id.clone(), flight.clone());
-            flight
         };
+        if !leader {
+            flight.done.wait().await;
+            return flight.result.lock().unwrap().clone().unwrap_or(Err(MetadataError::ReadAbandoned));
+        }
         // Whether this call finishes or is dropped, the flight is removed and its waiters are released.
         let _end = FlightEnd { service: &self.in_flight, id: file.id.clone(), flight: flight.clone() };
         let result = self.read_uncached(file, force_refresh).await;

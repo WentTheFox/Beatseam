@@ -96,7 +96,7 @@ pub async fn scan_root<F: FileAccess, S: LibraryStore>(
     store: &S,
     root_id: &str,
     signal: Option<&AbortSignal>,
-    mut on_progress: Option<&mut dyn FnMut(ScanProgress)>,
+    mut on_progress: Option<&mut (dyn FnMut(ScanProgress) + Send)>,
 ) -> Result<ScanResult, LibraryError> {
     // Read upfront, before this scan writes anything - see the stale-track cleanup pass at the end for what this is for.
     let existing_tracks = store.list_tracks(root_id).await?;

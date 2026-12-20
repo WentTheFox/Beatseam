@@ -2,8 +2,8 @@
 
 Status: **in progress**. Phase 0 and Phase 1 are complete (`crates/`, including `beatseam-viewmodel` and
 `beatseam-fixtures`). Phase 2 is in progress: the server conformance suite is target-agnostic
-(`packages/conformance`) and runs against the TS server; `beatseam-server` and the rest of Phases 2-5 are still to
-do. It covers the client apps and the server. The phases below are ordered so that each one ends in something
+(`packages/conformance`) and runs against both servers, and `beatseam-server` on Laravel Rust passes the whole
+suite. The GPUI desktop app and the rest of Phases 2-5 are still to do. It covers the client apps and the server. The phases below are ordered so that each one ends in something
 shippable or in a clear go/no-go decision, and the existing React Native apps keep shipping until each platform's
 Rust app reaches parity.
 
@@ -522,7 +522,11 @@ real server. Useful for debugging forever after, and proof that core works witho
    config, health, auth (passwords preserving argon2 hashes, sessions + CSRF, TOTP, recovery codes, invites,
    device-code grants, passkeys), library/tracks/covers/audio streaming (including range requests), sync + mutations
    + user data, lyrics (serving, editing, reports), scanner + job queue (framework queues/scheduler with
-   `beatseam-audio`/`beatseam-core` workers), account pages, static web hosting.
+   `beatseam-audio`/`beatseam-core` workers), account pages, static web hosting. **(done: `crates/beatseam-server`
+   implements every route with Laravel Rust routing, middleware, validation hooks, `db::query!`/transactions and
+   `task::background`, and passes the full conformance suite via `apps/server/conformance/rustBackend.ts` against a
+   `--features test-hooks` build; the scan worker runs in-process over the shared job tables. Compatibility fixtures
+   for item 4 are still to add.)**
 3. Before the switch, remove `fileAccess.server.ts`/`fileAccess.composite.ts` from the TS web app (the legacy
    `/api/roots` + `/library` routes are not ported) and ship that, so no client calls them any more.
 4. Compatibility tests specific to the switch: verify argon2 password hashes (not bcrypt), sealed secrets, device

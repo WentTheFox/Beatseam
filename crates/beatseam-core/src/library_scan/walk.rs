@@ -64,7 +64,7 @@ pub async fn walk_directory<F: FileAccess>(
     root_id: &str,
     start_path: Option<&str>,
     signal: Option<&AbortSignal>,
-    mut on_progress: Option<&mut dyn FnMut(WalkProgress)>,
+    mut on_progress: Option<&mut (dyn FnMut(WalkProgress) + Send)>,
 ) -> Result<WalkResult, LibraryError> {
     let mut result = WalkResult::default();
     let mut folders_listed = 0;
