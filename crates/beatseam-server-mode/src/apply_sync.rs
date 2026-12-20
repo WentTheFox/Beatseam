@@ -13,7 +13,7 @@ pub const USER_PLAYLIST_ID_PREFIX: &str = "user:";
 pub const SERVER_LYRICS_ASSIGNMENT: &str = "server:lyrics";
 
 /// The account-wide preferences that sync between devices (`SYNCED_SETTING_KEYS`): theme, accent, normalization, crossfade,
-/// lyrics, volume button. Last.fm/Discord stay per-device on purpose, and the app only accepts these keys from a server.
+/// lyrics, volume button. Discord stays per-device on purpose, and the app only accepts these keys from a server.
 /// (Moves next to the settings storage when that is ported.)
 pub const SYNCED_SETTING_KEYS: [&str; 6] = [
     "settings.themeMode",
@@ -268,8 +268,8 @@ mod tests {
         let setting = |key: &str| SyncChangeDto::Setting { id: key.into(), setting: Some(UserSettingDto { key: key.into(), value: "dark".into(), updated_at_ms: 1.0 }) };
         assert!(run(&store, setting("settings.themeMode")));
         assert_eq!(block_on(store.get_setting("settings.themeMode")).unwrap().as_deref(), Some("dark"));
-        assert!(!run(&store, setting("settings.lastFmSessionKey")));
-        assert_eq!(block_on(store.get_setting("settings.lastFmSessionKey")).unwrap(), None);
+        assert!(!run(&store, setting("settings.discordRichPresenceEnabled")));
+        assert_eq!(block_on(store.get_setting("settings.discordRichPresenceEnabled")).unwrap(), None);
         assert!(!run(&store, SyncChangeDto::Setting { id: "settings.themeMode".into(), setting: None }));
     }
 

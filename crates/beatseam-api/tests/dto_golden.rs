@@ -7,7 +7,6 @@
 //! `translation: null` is omitted when serialized (the field's doc explains why).
 
 use beatseam_api::auth::*;
-use beatseam_api::lastfm::*;
 use beatseam_api::mutations::*;
 use beatseam_api::sync::*;
 use beatseam_api::*;
@@ -36,7 +35,7 @@ fn normalize(v: Value, nullable_optional: bool) -> Value {
 fn check<T: Serialize + DeserializeOwned>(case: &Value) -> usize {
     let name = case["name"].as_str().unwrap();
     // Only the schemas that actually have such fields get the leniency; everywhere else null must survive.
-    let lenient = matches!(name, "lyrics" | "lastFmNowPlayingRequest");
+    let lenient = matches!(name, "lyrics");
     for (i, valid) in case["valid"].as_array().unwrap().iter().enumerate() {
         let parsed: T = serde_json::from_value(valid["input"].clone()).unwrap_or_else(|e| panic!("{name}[{i}] should deserialize: {e}\n{}", valid["input"]));
         let back = serde_json::to_value(&parsed).unwrap();
@@ -104,10 +103,6 @@ fn every_dto_matches_its_zod_schema() {
             "deviceLookup" => check::<DeviceLookupDto>(case),
             "deviceApproveRequest" => check::<DeviceApproveRequestDto>(case),
             "deviceTokenSummary" => check::<DeviceTokenSummaryDto>(case),
-            "lastFmStatus" => check::<LastFmStatusDto>(case),
-            "lastFmConnectResult" => check::<LastFmConnectResultDto>(case),
-            "lastFmNowPlayingRequest" => check::<LastFmNowPlayingRequestDto>(case),
-            "lastFmScrobblesRequest" => check::<LastFmScrobblesRequestDto>(case),
             "mutation" => check::<MutationDto>(case),
             "mutationsRequest" => check::<MutationsRequestDto>(case),
             "mutationResult" => check::<MutationResultDto>(case),
@@ -122,6 +117,6 @@ fn every_dto_matches_its_zod_schema() {
             other => panic!("no Rust DTO is mapped to the zod schema {other:?}: add it to this test"),
         };
     }
-    assert_eq!(seen, 59);
+    assert_eq!(seen, 55);
     assert!(refused >= 10, "only {refused} structurally invalid inputs were refused");
 }

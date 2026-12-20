@@ -4,7 +4,6 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 
 use beatseam_api::auth::RoleDto;
-use beatseam_api::lastfm::LastFmStatusDto;
 use beatseam_api::mutations::MutationDto;
 use beatseam_api::sync::SyncChangeDto;
 use beatseam_api::client::{DeviceSignInProgress, DeviceSignInResult};
@@ -23,7 +22,6 @@ use crate::lyrics_editing::{EditedLine, LyricsEditError, LyricsSource, ServerLyr
 use crate::mutation_queue::MutationQueue;
 use crate::server_covers::{CoverFetch, CoverFetchError};
 use crate::server_file_access::{ServerLink, unsupported};
-use crate::server_last_fm::SERVER_SCROBBLE_QUEUE_KEY;
 use crate::server_url::normalize_server_url;
 
 const CONFIG_KEY: &str = "serverMode.config";
@@ -33,7 +31,6 @@ const SYNCED_AT_KEY: &str = "serverMode.syncedAtMs";
 const DEVICE_ID_KEY: &str = "serverMode.deviceId";
 /// This device's playback state goes to the server at most this often while it's just the position moving.
 const PLAYBACK_PUSH_INTERVAL_MS: u64 = 20_000;
-const LASTFM_STATUS_KEY: &str = "serverMode.lastFmStatus";
 const LYRICS_CACHE_PREFIX: &str = "serverMode.lyrics:";
 const LYRICS_INDEX_KEY: &str = "serverMode.lyricsIndex";
 const MAX_CACHED_LYRICS: usize = 2000;
@@ -617,22 +614,6 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
         Ok(api.report_lyrics(&encode_track_key(track_file_id), reason).await?)
     }
 
-    /// Where the user's Last.fm link stands, from the server. The last answer is kept, so scrobbling keeps going (and
-    /// queueing) while the server can't be reached; `None` when it has never been fetched.
-    pub async fn last_fm_status(&self) -> Option<LastFmStatusDto> {
-        if let Some(api) = self.get_api()
-            && let Ok(status) = api.last_fm_status().await {
-                let _ = self.cache_last_fm_status(&status).await;
-                return Some(status);
-            }
-        let kept = self.shared.store.get_setting(LASTFM_STATUS_KEY).await.ok().flatten()?;
-        serde_json::from_str(&kept).ok()
-    }
-
-    pub async fn cache_last_fm_status(&self, status: &LastFmStatusDto) -> Result<(), StoreError> {
-        self.shared.store.put_setting(LASTFM_STATUS_KEY, &serde_json::to_string(status).expect("status serializes")).await
-    }
-
     /// Remembers which tracks have kept lyrics (the store can't list settings by prefix), newest last, capped.
     async fn remember_cached_lyrics(&self, file_id: &str) -> Result<(), StoreError> {
         let mut next: Vec<String> = self.cached_lyrics_index().await.into_iter().filter(|id| id != file_id).collect();
@@ -692,7 +673,6 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
             store.put_setting(&format!("{LYRICS_CACHE_PREFIX}{file_id}"), "").await?;
         }
         store.put_setting(LYRICS_INDEX_KEY, "").await?;
-        store.put_setting(SERVER_SCROBBLE_QUEUE_KEY, "").await?;
         store.put_setting(DEVICE_PLAYBACK_KEY, "").await?;
         {
             let mut inner = self.shared.inner.lock().unwrap();
@@ -701,7 +681,6 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
             inner.push_timer_armed = false;
             inner.last_push = LastPush { track_file_id: None, playing: false, at_ms: 0 };
         }
-        store.put_setting(LASTFM_STATUS_KEY, "").await?;
         // Changes queued under one account must never be sent to another.
         self.shared.mutations.clear().await;
         store.put_setting(CURSOR_KEY, "").await?;

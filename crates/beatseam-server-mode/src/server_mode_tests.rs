@@ -443,14 +443,13 @@ fn signing_out_revokes_the_token_and_forgets_everything_learned_from_the_server(
     f.sign_in();
     f.net.route("/sync/snapshot", &[(200, &snapshot_json(&[track_json("a.mp3", "A")], "c1", None))]);
     f.sync();
-    f.put("serverMode.lastFmStatus", "{}");
     f.net.route("/auth/me/token", &[(204, "")]);
     let m = f.mode.clone();
     f.run(async move { m.sign_out().await.unwrap() });
     assert!(!f.mode.is_active() && f.track_paths().is_empty() && f.mode.roots().is_empty());
     assert_eq!(f.net.requests_to("/auth/me/token").len(), 1);
     assert_eq!(f.vault.0.borrow().as_deref(), None);
-    for key in ["serverMode.cursor", "serverMode.roots", "serverMode.syncedAtMs", "serverMode.lastFmStatus", "serverMode.config"] {
+    for key in ["serverMode.cursor", "serverMode.roots", "serverMode.syncedAtMs", "serverMode.config"] {
         assert_eq!(f.setting(key).as_deref(), Some(""), "{key}");
     }
     assert_eq!(f.mode.get_status().last_synced_at_ms, None);
@@ -535,18 +534,6 @@ fn nothing_is_pushed_when_signed_out_or_without_a_playing_track() {
     f.mode.push_playback_state(&idle, true);
     f.pool.run_until_stalled();
     assert!(f.net.requests_to("/mutations").is_empty());
-}
-
-#[test]
-fn the_last_fm_status_is_kept_for_when_the_server_cannot_be_reached() {
-    let f = fixture();
-    f.sign_in();
-    f.net.route("/api/v1/lastfm", &[(200, r#"{"connected":true,"username":"ada"}"#)]);
-    let m = f.mode.clone();
-    assert_eq!(f.run(async move { m.last_fm_status().await }).map(|s| s.connected), Some(true));
-    f.net.0.offline.set(true);
-    let m = f.mode.clone();
-    assert_eq!(f.run(async move { m.last_fm_status().await }).and_then(|s| s.username), Some("ada".into()));
 }
 
 #[test]

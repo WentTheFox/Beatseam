@@ -17,7 +17,6 @@ use serde_json::Value;
 use crate::auth::{AuthStatusDto, DeviceCodeRequestDto, DeviceCodeResultDto, DeviceWaitRequestDto, DeviceWaitResultDto, MeDto};
 use crate::compatibility::{ApiCompatibility, CompatibilityProblem, check_response_compatibility};
 use crate::encoding::utf8_decode;
-use crate::lastfm::{LastFmConnectResultDto, LastFmNowPlayingRequestDto, LastFmScrobbleEntryDto, LastFmScrobblesRequestDto, LastFmStatusDto};
 use crate::mutations::{MutationDto, MutationsRequestDto, MutationsResponseDto};
 use crate::schemas::{
     API_VERSION, API_VERSION_HEADER, API_VERSION_UNSUPPORTED_CODE, ListTracksQuery, LyricsAssignRequestDto, LyricsDto, LyricsReportDto, LyricsReportRequestDto, LyricsSaveLineDto, LyricsSaveRequestDto,
@@ -277,37 +276,6 @@ impl<T: HttpTransport> ApiClient<T> {
     /// A native app signing itself out: revokes the token it is calling with.
     pub async fn sign_out_this_device(&self) -> Result<(), ApiClientError> {
         self.send(Method::Delete, "/api/v1/auth/me/token", None, None, None).await.map(drop)
-    }
-
-    // ---------------------------------------------------------------- last.fm (the server holds the link)
-
-    pub async fn last_fm_status(&self) -> Result<LastFmStatusDto, ApiClientError> {
-        self.get("/api/v1/lastfm").await
-    }
-
-    /// Starts linking: returns the Last.fm page to approve Beatseam on. Then call [`last_fm_complete`](Self::last_fm_complete).
-    pub async fn last_fm_connect(&self) -> Result<LastFmConnectResultDto, ApiClientError> {
-        self.post("/api/v1/lastfm/connect", &serde_json::json!({})).await
-    }
-
-    /// Finishes linking after approval. Fails with an [`ApiError`] 409 (code `not_authorized`) while the approval
-    /// hasn't happened yet.
-    pub async fn last_fm_complete(&self) -> Result<LastFmStatusDto, ApiClientError> {
-        self.post("/api/v1/lastfm/complete", &serde_json::json!({})).await
-    }
-
-    pub async fn last_fm_disconnect(&self) -> Result<LastFmStatusDto, ApiClientError> {
-        self.request(Method::Delete, "/api/v1/lastfm", None, None, None).await
-    }
-
-    pub async fn last_fm_now_playing(&self, track: &LastFmNowPlayingRequestDto) -> Result<(), ApiClientError> {
-        self.send(Method::Post, "/api/v1/lastfm/now-playing", Some(json_body(track)), None, None).await.map(drop)
-    }
-
-    /// Fails with an [`ApiError`] 422 (code `lastfm_rejected`) when Last.fm refuses them for good, 502
-    /// (`lastfm_unreachable`) when it couldn't be reached - the latter is worth retrying later.
-    pub async fn last_fm_scrobble(&self, entries: Vec<LastFmScrobbleEntryDto>) -> Result<(), ApiClientError> {
-        self.send(Method::Post, "/api/v1/lastfm/scrobbles", Some(json_body(&LastFmScrobblesRequestDto { entries })), None, None).await.map(drop)
     }
 
     // ---------------------------------------------------------------- library, sync, mutations

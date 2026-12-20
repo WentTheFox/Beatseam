@@ -13,7 +13,6 @@ pub mod auth;
 pub mod client;
 pub mod compatibility;
 pub mod encoding;
-pub mod lastfm;
 pub mod mutations;
 pub mod schemas;
 pub mod sync;

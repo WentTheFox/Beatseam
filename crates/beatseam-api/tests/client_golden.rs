@@ -3,7 +3,6 @@
 
 use std::cell::RefCell;
 
-use beatseam_api::lastfm::LastFmNowPlayingRequestDto;
 use beatseam_api::mutations::MutationDto;
 use beatseam_api::{ApiClient, ApiClientError, ApiClientOptions, ListTracksQuery, LyricsSaveLineDto};
 use beatseam_core::http::{HttpRequest, HttpResponse, HttpTransport, Method, TransportError, block_on};
@@ -27,8 +26,6 @@ fn canned(call: &str) -> (Vec<u8>, &'static str) {
         "me" => json(dto_sample("me")),
         "deviceCode" => json(dto_sample("deviceCodeResult")),
         "deviceWait" => json(dto_sample("deviceWaitResult")),
-        "lastFmStatus" | "lastFmComplete" | "lastFmDisconnect" => json(dto_sample("lastFmStatus")),
-        "lastFmConnect" => json(dto_sample("lastFmConnectResult")),
         "listTracks" => json(dto_sample("page")),
         "syncChanges" => json(dto_sample("syncChangesResponse")),
         "syncSnapshot" => json(dto_sample("syncSnapshotResponse")),
@@ -78,12 +75,6 @@ fn run(client: &ApiClient<&Recorder>, call: &str, args: &Value) -> Result<(), Ap
             "deviceWait" => client.device_wait(s(&args[0]), None).await.map(drop),
             "logout" => client.logout().await,
             "signOutThisDevice" => client.sign_out_this_device().await,
-            "lastFmStatus" => client.last_fm_status().await.map(drop),
-            "lastFmConnect" => client.last_fm_connect().await.map(drop),
-            "lastFmComplete" => client.last_fm_complete().await.map(drop),
-            "lastFmDisconnect" => client.last_fm_disconnect().await.map(drop),
-            "lastFmNowPlaying" => client.last_fm_now_playing(&serde_json::from_value::<LastFmNowPlayingRequestDto>(args[0].clone()).unwrap()).await,
-            "lastFmScrobble" => client.last_fm_scrobble(serde_json::from_value(args[0].clone()).unwrap()).await,
             "listTracks" => client.list_tracks(&serde_json::from_value::<ListTracksQuery>(args[0].clone()).unwrap()).await.map(drop),
             "syncChanges" => client.sync_changes(s(&args[0]), args[1].as_u64().map(|n| n as u32)).await.map(drop),
             "syncSnapshot" => client.sync_snapshot(args[0].as_str(), args[1].as_u64().map(|n| n as u32)).await.map(drop),
@@ -110,7 +101,7 @@ fn run(client: &ApiClient<&Recorder>, call: &str, args: &Value) -> Result<(), Ap
 fn every_request_matches_the_typescript_client() {
     let golden = golden();
     let cases = golden["requests"].as_array().unwrap();
-    assert_eq!(cases.len(), 76);
+    assert_eq!(cases.len(), 62);
     for case in cases {
         let (call, args) = (s(&case["call"]), &case["args"]);
         let with_token = case["withToken"].as_bool().unwrap();
@@ -136,19 +127,7 @@ fn every_request_matches_the_typescript_client() {
                 (None, None) => {}
                 (Some(got), Some(want)) => {
                     let (got, want): (Value, Value) = (serde_json::from_str(got).unwrap(), serde_json::from_str(want).unwrap());
-                    // The now-playing request's album/duration are nullable-and-optional on the server: the TypeScript sends an explicit
-                    // null where the Rust DTO leaves the key out. Same meaning, so compare without those nulls.
-                    let strip = |mut v: Value| {
-                        if call == "lastFmNowPlaying" {
-                            for key in ["album", "durationSeconds"] {
-                                if v.get(key).is_some_and(Value::is_null) {
-                                    v.as_object_mut().unwrap().remove(key);
-                                }
-                            }
-                        }
-                        normalize(v)
-                    };
-                    assert_eq!(strip(got), strip(want), "{ctx}: body");
+                    assert_eq!(normalize(got), normalize(want), "{ctx}: body");
                 }
                 (got, want) => panic!("{ctx}: body {got:?} vs {want:?}"),
             }

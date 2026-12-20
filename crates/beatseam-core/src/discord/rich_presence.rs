@@ -3,9 +3,8 @@
 //! is deliberately transport-agnostic so every platform (a named pipe on Windows/Linux/macOS, the Binder service on
 //! Android) reuses it unchanged.
 //!
-//! No client secret or per-user auth involved - unlike Last.fm's api_key, a Discord application id is not confidential
-//! (it's the same id already public in that app's invite links/OAuth redirects), so Beatseam bakes in its own by default
-//! the same way it does for Last.fm.
+//! No client secret or per-user auth involved - a Discord application id is not confidential (it's the same id already
+//! public in that app's invite links/OAuth redirects), so Beatseam bakes in its own by default.
 
 /// Beatseam's own registered Discord application - see the module docs for why sharing one publicly-known id across
 /// installs is fine.

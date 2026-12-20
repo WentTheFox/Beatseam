@@ -31,7 +31,6 @@ const load = (f) => import(pathToFileURL(join(work, `${f}.ts`)).href);
 try {
   const S = await load('schemas');
   const A = await load('auth');
-  const L = await load('lastfm');
   const M = await load('mutations');
   const Y = await load('sync');
   const { ApiClient } = await load('client');
@@ -100,11 +99,6 @@ try {
   add(A.deviceApproveRequestSchema, 'deviceApproveRequest', [{ userCode: 'ABCD-1234', approve: true }]);
   add(A.deviceTokenSummarySchema, 'deviceTokenSummary', [{ id: 't1', name: 'Pixel', createdAtMs: 1, lastUsedAtMs: null }]);
 
-  add(L.lastFmStatusSchema, 'lastFmStatus', [{ connected: true, username: 'went' }, { connected: false, username: null }]);
-  add(L.lastFmConnectResultSchema, 'lastFmConnectResult', [{ authUrl: 'https://www.last.fm/api/auth/?x' }]);
-  add(L.lastFmNowPlayingRequestSchema, 'lastFmNowPlayingRequest', [{ artist: 'A', track: 'T' }, { artist: 'A', track: 'T', album: 'Al', durationSeconds: 200.5 }, { artist: 'A', track: 'T', album: null, durationSeconds: null }]);
-  add(L.lastFmScrobblesRequestSchema, 'lastFmScrobblesRequest', [{ entries: [{ artist: 'A', track: 'T', timestamp: 1700000000, album: null, durationSeconds: 180 }] }], [skip('constraint', { entries: [] })]);
-
   const mutations = [
     { type: 'playlist.create', opId: 'op-00000001', id: 'pl_12345678', name: 'Mix', trackIds: ['k1'] },
     { type: 'playlist.create', opId: 'op-00000002', id: 'pl_12345678', name: 'Mix' },
@@ -139,7 +133,7 @@ try {
 
   // ------------------------------------------------------------------ the client
   const BASE = 'https://music.example.com';
-  const answerFor = (name) => ({ authStatus: { setupRequired: false, setupTokenRequired: false }, me, deviceCode: { deviceCode: 'dc', userCode: 'U', verificationUri: 'https://x', expiresInSeconds: 600 }, deviceWait: { status: 'pending' }, lastFmStatus: { connected: false, username: null }, lastFmConnect: { authUrl: 'https://l' }, listTracks: { items: [track(1)], nextCursor: null }, syncChanges: { changes: [], cursor: '1', hasMore: false, roots: [], totals: { tracks: 0, playlists: 0 } }, syncSnapshot: { entities: [], next: null, cursor: '1', roots: [] }, mutations: { results: [{ opId: 'op-1', status: 'applied' }] }, lyrics, lyricsReports: [], lyricsSource: { assigned: null, candidates: [] } }[name] ?? {});
+  const answerFor = (name) => ({ authStatus: { setupRequired: false, setupTokenRequired: false }, me, deviceCode: { deviceCode: 'dc', userCode: 'U', verificationUri: 'https://x', expiresInSeconds: 600 }, deviceWait: { status: 'pending' }, listTracks: { items: [track(1)], nextCursor: null }, syncChanges: { changes: [], cursor: '1', hasMore: false, roots: [], totals: { tracks: 0, playlists: 0 } }, syncSnapshot: { entities: [], next: null, cursor: '1', roots: [] }, mutations: { results: [{ opId: 'op-1', status: 'applied' }] }, lyrics, lyricsReports: [], lyricsSource: { assigned: null, candidates: [] } }[name] ?? {});
   const calls = [
     ['authStatus', [], (c) => c.authStatus()],
     ['me', [], (c) => c.me()],
@@ -147,13 +141,6 @@ try {
     ['deviceWait', ['dc/1'], (c) => c.deviceWait('dc/1')],
     ['logout', [], (c) => c.logout()],
     ['signOutThisDevice', [], (c) => c.signOutThisDevice()],
-    ['lastFmStatus', [], (c) => c.lastFmStatus()],
-    ['lastFmConnect', [], (c) => c.lastFmConnect()],
-    ['lastFmComplete', [], (c) => c.lastFmComplete()],
-    ['lastFmDisconnect', [], (c) => c.lastFmDisconnect()],
-    ['lastFmNowPlaying', [{ artist: 'A', track: 'T', album: null, durationSeconds: 200.5 }], (c) => c.lastFmNowPlaying({ artist: 'A', track: 'T', album: null, durationSeconds: 200.5 })],
-    ['lastFmNowPlaying', [{ artist: 'A', track: 'T' }], (c) => c.lastFmNowPlaying({ artist: 'A', track: 'T' })],
-    ['lastFmScrobble', [[{ artist: 'A', track: 'T', timestamp: 1700000000, album: 'Al', durationSeconds: null }]], (c) => c.lastFmScrobble([{ artist: 'A', track: 'T', timestamp: 1700000000, album: 'Al', durationSeconds: null }])],
     ['listTracks', [{}], (c) => c.listTracks({})],
     ['listTracks', [{ rootId: 'Music', q: 'a b&c é', cursor: 'x/y', limit: 50 }], (c) => c.listTracks({ rootId: 'Music', q: 'a b&c é', cursor: 'x/y', limit: 50 })],
     ['listTracks', [{ limit: 0 }], (c) => c.listTracks({ limit: 0 })],

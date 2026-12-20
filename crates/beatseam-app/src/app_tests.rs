@@ -552,12 +552,12 @@ fn syncing_the_server_library_reloads_settings_and_the_library_only_when_somethi
 fn updating_settings_applies_them_writes_them_pushes_the_crossfade_to_the_player_and_queues_synced_ones() {
     let f = fixture();
     f.server_active.set(true);
-    f.app.update_settings(SettingsPatch { crossfade_seconds: Some(3.0), lyrics_enabled: Some(false), last_fm_api_key: Some("k".into()), ..Default::default() });
+    f.app.update_settings(SettingsPatch { crossfade_seconds: Some(3.0), lyrics_enabled: Some(false), discord_rich_presence_enabled: Some(false), ..Default::default() });
     f.settle();
     assert_eq!((f.read(|s| s.settings.values.crossfade_seconds), f.read(|s| s.settings.values.lyrics_enabled)), (3.0, false));
     assert_eq!(block_on(f.store.get_setting("settings.crossfadeSeconds")).unwrap().as_deref(), Some("3"));
-    assert_eq!(block_on(f.store.get_setting("settings.lastFmApiKey")).unwrap().as_deref(), Some("k"));
-    assert_eq!(*f.synced_settings.borrow(), [("settings.crossfadeSeconds".to_owned(), "3".to_owned()), ("settings.lyricsEnabled".to_owned(), "0".to_owned())], "the per-device Last.fm key is not synced");
+    assert_eq!(block_on(f.store.get_setting("settings.discordRichPresenceEnabled")).unwrap().as_deref(), Some("0"));
+    assert_eq!(*f.synced_settings.borrow(), [("settings.crossfadeSeconds".to_owned(), "3".to_owned()), ("settings.lyricsEnabled".to_owned(), "0".to_owned())], "the per-device Discord setting is not synced");
 }
 
 #[test]

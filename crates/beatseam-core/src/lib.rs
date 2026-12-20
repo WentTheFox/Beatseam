@@ -21,7 +21,6 @@ pub mod metadata;
 pub mod offline;
 pub mod playback;
 pub mod playlist;
-pub mod scrobble;
 pub mod tasks;
 
 pub mod js_compat;

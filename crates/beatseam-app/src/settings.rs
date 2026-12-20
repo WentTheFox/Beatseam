@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 
 use beatseam_core::library_store::{LibraryStore, StoreError};
-use beatseam_core::scrobble::{DEFAULT_LASTFM_API_KEY, DEFAULT_LASTFM_API_SECRET};
 
 /// The single source for the app's accent color - the "glaucous" preset's hex and the default selection of the accent color
 /// setting.
@@ -64,16 +63,6 @@ pub struct AppSettings {
     /// Hides the volume button on the Now Playing screen - the volume slider in Settings is always shown regardless of this, so
     /// volume stays reachable even with it off.
     pub show_volume_button_on_now_playing: bool,
-    /// A Last.fm API app's key/secret - bring-your-own, not a key baked into the app itself. Only these two are directly
-    /// user-edited; the session key and username are written by the connection flow, never typed in directly.
-    pub last_fm_api_key: String,
-    pub last_fm_api_secret: String,
-    /// `None` until the connection flow completes. Clearing this (disconnect) is what actually turns scrobbling off - the api
-    /// key/secret alone don't scrobble anything without a session.
-    pub last_fm_session_key: Option<String>,
-    /// Display-only - the Last.fm username the session key authenticates as, so Settings can show "Connected as X" without an
-    /// extra API round trip.
-    pub last_fm_username: Option<String>,
     /// Show the current track as a Discord Rich Presence status. No credential to enter (a Discord application id isn't
     /// confidential), just this on/off toggle. Only takes effect where a presence bridge actually exists.
     pub discord_rich_presence_enabled: bool,
@@ -89,10 +78,6 @@ impl Default for AppSettings {
             crossfade_seconds: DEFAULT_CROSSFADE_SECONDS,
             lyrics_enabled: DEFAULT_LYRICS_ENABLED,
             show_volume_button_on_now_playing: DEFAULT_SHOW_VOLUME_BUTTON_ON_NOW_PLAYING,
-            last_fm_api_key: DEFAULT_LASTFM_API_KEY.into(),
-            last_fm_api_secret: DEFAULT_LASTFM_API_SECRET.into(),
-            last_fm_session_key: None,
-            last_fm_username: None,
             discord_rich_presence_enabled: DEFAULT_DISCORD_RICH_PRESENCE_ENABLED,
         }
     }
@@ -154,29 +139,21 @@ pub const VOLUME_NORMALIZATION_SETTING_KEY: &str = "settings.volumeNormalization
 pub const CROSSFADE_SECONDS_SETTING_KEY: &str = "settings.crossfadeSeconds";
 pub const LYRICS_ENABLED_SETTING_KEY: &str = "settings.lyricsEnabled";
 pub const SHOW_VOLUME_BUTTON_ON_NOW_PLAYING_SETTING_KEY: &str = "settings.showVolumeButtonOnNowPlaying";
-pub const LASTFM_API_KEY_SETTING_KEY: &str = "settings.lastFmApiKey";
-pub const LASTFM_API_SECRET_SETTING_KEY: &str = "settings.lastFmApiSecret";
-pub const LASTFM_SESSION_KEY_SETTING_KEY: &str = "settings.lastFmSessionKey";
-pub const LASTFM_USERNAME_SETTING_KEY: &str = "settings.lastFmUsername";
 pub const DISCORD_RICH_PRESENCE_ENABLED_SETTING_KEY: &str = "settings.discordRichPresenceEnabled";
 
-pub const ALL_SETTING_KEYS: [&str; 11] = [
+pub const ALL_SETTING_KEYS: [&str; 7] = [
     THEME_MODE_SETTING_KEY,
     ACCENT_COLOR_SETTING_KEY,
     VOLUME_NORMALIZATION_SETTING_KEY,
     CROSSFADE_SECONDS_SETTING_KEY,
     LYRICS_ENABLED_SETTING_KEY,
     SHOW_VOLUME_BUTTON_ON_NOW_PLAYING_SETTING_KEY,
-    LASTFM_API_KEY_SETTING_KEY,
-    LASTFM_API_SECRET_SETTING_KEY,
-    LASTFM_SESSION_KEY_SETTING_KEY,
-    LASTFM_USERNAME_SETTING_KEY,
     DISCORD_RICH_PRESENCE_ENABLED_SETTING_KEY,
 ];
 
-/// The preferences that follow the account to every device. Anything else stays on the device: Last.fm and Discord are
-/// per-device integrations (their credentials must never travel), and this list is also what the app is willing to accept
-/// from a server, so a server can't write arbitrary local settings.
+/// The preferences that follow the account to every device. Anything else stays on the device: Discord is a per-device
+/// integration, and this list is also what the app is willing to accept from a server, so a server can't write arbitrary
+/// local settings.
 pub const SYNCED_SETTING_KEYS: [&str; 6] = [
     THEME_MODE_SETTING_KEY,
     ACCENT_COLOR_SETTING_KEY,
@@ -189,17 +166,11 @@ pub const SYNCED_SETTING_KEYS: [&str; 6] = [
 /// Raw string values (or `None` if never stored) read back from the library store, keyed by storage key.
 pub type StoredSettings = HashMap<String, Option<String>>;
 
-/// Overlays whatever was stored on `base`; a key never stored keeps `base`'s value. (An empty stored string is "cleared" for the
-/// two nullable Last.fm fields, which were written as `''` because the store has no delete.)
+/// Overlays whatever was stored on `base`; a key never stored keeps `base`'s value.
 pub fn parse_stored_settings(stored: &StoredSettings, base: &AppSettings) -> AppSettings {
     let get = |key: &str| stored.get(key).and_then(|v| v.as_deref());
     // JavaScript's `value ?? base`: a stored empty string is still a value.
     let flag = |key: &str, base: bool| get(key).map_or(base, |v| v == "1");
-    let nullable = |key: &str, base: &Option<String>| match get(key) {
-        Some(v) if !v.is_empty() => Some(v.to_owned()),
-        Some(_) => None,
-        None => base.clone(),
-    };
     AppSettings {
         theme_mode: get(THEME_MODE_SETTING_KEY).and_then(ThemeMode::parse).unwrap_or(base.theme_mode),
         accent_color: get(ACCENT_COLOR_SETTING_KEY).filter(|v| !v.is_empty()).map_or_else(|| base.accent_color.clone(), normalize_accent_color_id),
@@ -209,16 +180,11 @@ pub fn parse_stored_settings(stored: &StoredSettings, base: &AppSettings) -> App
         crossfade_seconds: get(CROSSFADE_SECONDS_SETTING_KEY).filter(|v| !v.is_empty()).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(base.crossfade_seconds),
         lyrics_enabled: flag(LYRICS_ENABLED_SETTING_KEY, base.lyrics_enabled),
         show_volume_button_on_now_playing: flag(SHOW_VOLUME_BUTTON_ON_NOW_PLAYING_SETTING_KEY, base.show_volume_button_on_now_playing),
-        last_fm_api_key: get(LASTFM_API_KEY_SETTING_KEY).map_or_else(|| base.last_fm_api_key.clone(), str::to_owned),
-        last_fm_api_secret: get(LASTFM_API_SECRET_SETTING_KEY).map_or_else(|| base.last_fm_api_secret.clone(), str::to_owned),
-        last_fm_session_key: nullable(LASTFM_SESSION_KEY_SETTING_KEY, &base.last_fm_session_key),
-        last_fm_username: nullable(LASTFM_USERNAME_SETTING_KEY, &base.last_fm_username),
         discord_rich_presence_enabled: flag(DISCORD_RICH_PRESENCE_ENABLED_SETTING_KEY, base.discord_rich_presence_enabled),
     }
 }
 
-/// A change to some of the settings: only the `Some` fields are set. The two nullable Last.fm fields are `Option<Option<..>>` so a
-/// patch can clear them.
+/// A change to some of the settings: only the `Some` fields are set.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SettingsPatch {
     pub theme_mode: Option<ThemeMode>,
@@ -227,10 +193,6 @@ pub struct SettingsPatch {
     pub crossfade_seconds: Option<f64>,
     pub lyrics_enabled: Option<bool>,
     pub show_volume_button_on_now_playing: Option<bool>,
-    pub last_fm_api_key: Option<String>,
-    pub last_fm_api_secret: Option<String>,
-    pub last_fm_session_key: Option<Option<String>>,
-    pub last_fm_username: Option<Option<String>>,
     pub discord_rich_presence_enabled: Option<bool>,
 }
 
@@ -253,18 +215,6 @@ impl SettingsPatch {
         }
         if let Some(v) = self.show_volume_button_on_now_playing {
             settings.show_volume_button_on_now_playing = v;
-        }
-        if let Some(v) = &self.last_fm_api_key {
-            settings.last_fm_api_key = v.clone();
-        }
-        if let Some(v) = &self.last_fm_api_secret {
-            settings.last_fm_api_secret = v.clone();
-        }
-        if let Some(v) = &self.last_fm_session_key {
-            settings.last_fm_session_key = v.clone();
-        }
-        if let Some(v) = &self.last_fm_username {
-            settings.last_fm_username = v.clone();
         }
         if let Some(v) = self.discord_rich_presence_enabled {
             settings.discord_rich_presence_enabled = v;
@@ -292,18 +242,6 @@ impl SettingsPatch {
         }
         if let Some(v) = self.show_volume_button_on_now_playing {
             writes.push((SHOW_VOLUME_BUTTON_ON_NOW_PLAYING_SETTING_KEY, on_off(v)));
-        }
-        if let Some(v) = &self.last_fm_api_key {
-            writes.push((LASTFM_API_KEY_SETTING_KEY, v.clone()));
-        }
-        if let Some(v) = &self.last_fm_api_secret {
-            writes.push((LASTFM_API_SECRET_SETTING_KEY, v.clone()));
-        }
-        if let Some(v) = &self.last_fm_session_key {
-            writes.push((LASTFM_SESSION_KEY_SETTING_KEY, v.clone().unwrap_or_default()));
-        }
-        if let Some(v) = &self.last_fm_username {
-            writes.push((LASTFM_USERNAME_SETTING_KEY, v.clone().unwrap_or_default()));
         }
         if let Some(v) = self.discord_rich_presence_enabled {
             writes.push((DISCORD_RICH_PRESENCE_ENABLED_SETTING_KEY, on_off(v)));
@@ -354,9 +292,7 @@ pub async fn persist_patch<S: LibraryStore>(store: &S, patch: &SettingsPatch) ->
     Ok(writes.into_iter().filter(|(key, _)| SYNCED_SETTING_KEYS.contains(key)).collect())
 }
 
-/// What "Reset settings" changes. Deliberately leaves the Last.fm key/secret/session/username untouched - Last.fm's connection is a
-/// separate integration credential, not an appearance/playback preference, and the reset-confirm dialog only promises to reset
-/// the fields listed here. Disconnecting Last.fm has its own explicit action instead.
+/// What "Reset settings" changes: the appearance and playback preferences.
 pub fn reset_patch(system_theme_mode: ThemeMode) -> SettingsPatch {
     SettingsPatch {
         theme_mode: Some(system_theme_mode),
@@ -366,7 +302,6 @@ pub fn reset_patch(system_theme_mode: ThemeMode) -> SettingsPatch {
         lyrics_enabled: Some(DEFAULT_LYRICS_ENABLED),
         show_volume_button_on_now_playing: Some(DEFAULT_SHOW_VOLUME_BUTTON_ON_NOW_PLAYING),
         discord_rich_presence_enabled: Some(DEFAULT_DISCORD_RICH_PRESENCE_ENABLED),
-        ..Default::default()
     }
 }
 
@@ -389,8 +324,7 @@ mod tests {
     #[test]
     fn defaults_match_the_typescript() {
         let d = AppSettings::default();
-        assert_eq!((d.crossfade_seconds, d.accent_color.as_str(), d.lyrics_enabled, d.discord_rich_presence_enabled, d.last_fm_session_key), (8.0, "glaucous", true, true, None));
-        assert_eq!(d.last_fm_api_key, DEFAULT_LASTFM_API_KEY);
+        assert_eq!((d.crossfade_seconds, d.accent_color.as_str(), d.lyrics_enabled, d.discord_rich_presence_enabled), (8.0, "glaucous", true, true));
     }
 
     #[test]
@@ -411,15 +345,12 @@ mod tests {
                 ("settings.crossfadeSeconds", "12.5"),
                 ("settings.lyricsEnabled", "0"),
                 ("settings.showVolumeButtonOnNowPlaying", "1"),
-                ("settings.lastFmApiKey", "K"),
-                ("settings.lastFmSessionKey", "S"),
-                ("settings.lastFmUsername", ""), // cleared
                 ("settings.discordRichPresenceEnabled", "0"),
             ]),
-            &AppSettings { last_fm_username: Some("old".into()), ..Default::default() },
+            &AppSettings::default(),
         );
         assert_eq!((values.theme_mode, values.accent_color.as_str(), values.volume_normalization_enabled, values.crossfade_seconds, values.lyrics_enabled), (ThemeMode::Amoled, "red", false, 12.5, false));
-        assert_eq!((values.last_fm_api_key.as_str(), values.last_fm_session_key.as_deref(), values.last_fm_username, values.discord_rich_presence_enabled), ("K", Some("S"), None, false));
+        assert!(!values.discord_rich_presence_enabled);
     }
 
     #[test]
@@ -439,30 +370,21 @@ mod tests {
     #[test]
     fn a_patch_updates_only_what_it_sets_and_serializes_only_those_keys() {
         let mut state = SettingsState::default();
-        let patch = SettingsPatch { lyrics_enabled: Some(false), crossfade_seconds: Some(6.5), last_fm_session_key: Some(None), ..Default::default() };
+        let patch = SettingsPatch { lyrics_enabled: Some(false), crossfade_seconds: Some(6.5), ..Default::default() };
         state.updated(&patch);
         assert_eq!((state.values.lyrics_enabled, state.values.crossfade_seconds, state.values.theme_mode), (false, 6.5, ThemeMode::Light));
-        assert_eq!(patch.serialize(), [("settings.crossfadeSeconds", "6.5".to_owned()), ("settings.lyricsEnabled", "0".to_owned()), ("settings.lastFmSessionKey", String::new())]);
+        assert_eq!(patch.serialize(), [("settings.crossfadeSeconds", "6.5".to_owned()), ("settings.lyricsEnabled", "0".to_owned())]);
         assert!(SettingsPatch::default().serialize().is_empty());
     }
 
     #[test]
     fn persisting_writes_every_key_and_reports_only_the_account_wide_ones_for_syncing() {
         let store = MemoryLibraryStore::new();
-        let patch = SettingsPatch { theme_mode: Some(ThemeMode::Flux), last_fm_api_key: Some("k".into()), volume_normalization_enabled: Some(false), ..Default::default() };
+        let patch = SettingsPatch { theme_mode: Some(ThemeMode::Flux), discord_rich_presence_enabled: Some(false), volume_normalization_enabled: Some(false), ..Default::default() };
         let synced = block_on(persist_patch(&store, &patch)).unwrap();
         assert_eq!(synced, [("settings.themeMode", "flux".to_owned()), ("settings.volumeNormalizationEnabled", "0".to_owned())]);
-        assert_eq!(block_on(store.get_setting("settings.lastFmApiKey")).unwrap().as_deref(), Some("k"));
+        assert_eq!(block_on(store.get_setting("settings.discordRichPresenceEnabled")).unwrap().as_deref(), Some("0"));
         let read = block_on(read_stored_settings(&store)).unwrap();
         assert_eq!(parse_stored_settings(&read, &AppSettings::default()).theme_mode, ThemeMode::Flux);
-    }
-
-    #[test]
-    fn reset_leaves_the_last_fm_connection_alone() {
-        let patch = reset_patch(ThemeMode::Dark);
-        let mut settings = AppSettings { last_fm_session_key: Some("s".into()), last_fm_username: Some("u".into()), lyrics_enabled: false, theme_mode: ThemeMode::Amoled, ..Default::default() };
-        patch.apply_to(&mut settings);
-        assert_eq!((settings.theme_mode, settings.lyrics_enabled, settings.last_fm_session_key.as_deref(), settings.last_fm_username.as_deref()), (ThemeMode::Dark, true, Some("s"), Some("u")));
-        assert!(patch.serialize().iter().all(|(k, _)| !k.contains("lastFm")));
     }
 }

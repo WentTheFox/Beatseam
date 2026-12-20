@@ -1,6 +1,7 @@
 # Rewriting Beatseam in Rust
 
-Status: **proposal / plan**. Nothing in this document is implemented yet. It covers the client apps and the server. The
+Status: **in progress**. Phase 0 is complete and most of Phase 1 is implemented (`crates/`); `beatseam-viewmodel` /
+`beatseam-fixtures` (Phase 1 item 6) and Phases 2–5 are still to do. It covers the client apps and the server. The
 phases below are ordered so that each one ends in something shippable or in a clear go/no-go decision, and the existing
 React Native apps keep shipping until each platform's Rust app reaches parity.
 
