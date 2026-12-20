@@ -881,6 +881,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "beatseam-desktop"
+version = "0.0.0"
+dependencies = [
+ "beatseam-api",
+ "beatseam-app",
+ "beatseam-audio",
+ "beatseam-core",
+ "beatseam-fixtures",
+ "beatseam-native",
+ "beatseam-server-mode",
+ "beatseam-tags",
+ "beatseam-ui",
+ "beatseam-viewmodel",
+ "gpui",
+ "gpui_platform",
+ "gpui_wgpu",
+ "image",
+ "platform-desktop",
+]
+
+[[package]]
 name = "beatseam-fixtures"
 version = "0.0.0"
 dependencies = [
@@ -989,6 +1010,18 @@ dependencies = [
  "beatseam-core",
  "lofty",
  "serde_json",
+]
+
+[[package]]
+name = "beatseam-ui"
+version = "0.0.0"
+dependencies = [
+ "beatseam-app",
+ "beatseam-core",
+ "beatseam-fixtures",
+ "beatseam-viewmodel",
+ "gpui",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -6719,6 +6752,22 @@ name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
+
+[[package]]
+name = "platform-desktop"
+version = "0.0.0"
+dependencies = [
+ "beatseam-audio",
+ "beatseam-core",
+ "beatseam-native",
+ "beatseam-server-mode",
+ "cpal",
+ "getrandom 0.3.4",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "ureq",
+]
 
 [[package]]
 name = "plotters"

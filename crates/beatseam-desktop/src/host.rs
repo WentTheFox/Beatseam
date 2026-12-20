@@ -1,0 +1,1277 @@
+//! The desktop [`UiHost`]: owns the real app state (the `beatseam-app` thunks over the SQLite store, the
+//! mode-aware file access, the mixer engine + cpal output, the server connection and the offline library),
+//! builds the shared view model on every frame, and turns view actions back into app calls. All background
+//! work runs on the host's single-threaded local executor, driven from `pump` (called on every UI tick).
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Instant;
+
+use beatseam_api::client::{DeviceSignInProgress, DeviceSignInResult};
+use beatseam_api::mutations::MutationDto;
+use beatseam_app::{
+    App, LivePlayback, PLAYBACK_TICK_MS, PlaybackPatch, PlaybackTicker, PlaybackTickerOptions, PlaylistActionCallbacks,
+    SettingsPatch, Store, ThemeMode,
+};
+use beatseam_app::{AppState, PlaylistContext, ScreenState};
+use beatseam_audio::MixerEngine;
+use beatseam_core::file_access::{FileAccess, RootKind};
+use beatseam_core::library_scan::{find_playlist_candidate_tracks, write_playlist_file};
+use beatseam_core::library_store::{LibraryStore, LoopMode, TrackRecord};
+use beatseam_core::lyrics::{LyricsLoader, format_lrc};
+use beatseam_core::metadata::track_to_file_ref;
+use beatseam_core::offline::OfflineLibrary;
+use beatseam_core::playback::{PlaylistOptions, PlaylistPlayer, PlaylistPlayerOptions, ResolveTrack, TrackPlayerStatus};
+use beatseam_core::tasks::{AbortHandle, Runtime};
+use beatseam_native::{SqliteLibraryStore, StdFileAccess};
+use beatseam_server_mode::{
+    DEFAULT_ID_LENGTH, ModeAwareFileAccess, ServerMode, ServerModeDeps, random_id,
+};
+use beatseam_tags::LoftyTagReader;
+use beatseam_ui::UiHost;
+use beatseam_viewmodel::{
+    Action, AppExtras, AppOptions, AppViewModel, LyricsSyncInput, OnboardingInput, ServerSignInInput, SignInPhase,
+    SyncInputModality, TrackDetails, ViewportTier, build_app,
+};
+use platform_desktop::{
+    CpalOutput, FileSecretStore, FsOfflineBackend, LocalRuntime, PersistentRoots, SharedRuntime, SharedStdFileAccess,
+    UreqTransport, default_output_format,
+};
+
+use crate::jobs::{DesktopApp, DesktopJobs, DesktopOffline, DesktopPlayer, DesktopServer, DesktopStore, DownloadSource, ServerCell};
+
+const ONBOARDING_DONE_KEY: &str = "desktop:onboarding_done";
+
+/// Drives `future` to completion on the local runtime against the wall clock (startup only, for the server
+/// and offline-library opens, which read only local storage).
+fn drive<T: 'static>(runtime: &Arc<LocalRuntime>, future: impl std::future::Future<Output = T> + 'static) -> T {
+    let slot = Rc::new(RefCell::new(None));
+    let out = slot.clone();
+    runtime.spawn(Box::pin(async move {
+        *out.borrow_mut() = Some(future.await);
+    }));
+    let started = Instant::now();
+    loop {
+        runtime.set_now(started.elapsed().as_millis() as u64);
+        runtime.run_until_stalled();
+        if let Some(value) = slot.borrow_mut().take() {
+            return value;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+pub struct DesktopHost {
+    app: DesktopApp,
+    player: DesktopPlayer,
+    engine: Rc<MixerEngine<crate::jobs::DesktopFiles>>,
+    _audio: Option<CpalOutput>,
+    _ticker: PlaybackTicker<MixerEngine<crate::jobs::DesktopFiles>, LocalRuntime>,
+    files: Arc<crate::jobs::DesktopFiles>,
+    local_files: Arc<StdFileAccess>,
+    store: Arc<DesktopStore>,
+    runtime: Arc<LocalRuntime>,
+    started: Instant,
+    roots: PersistentRoots,
+    server: ServerCell,
+    offline: DesktopOffline,
+    loader: Arc<LyricsLoader<crate::jobs::DesktopFiles, DesktopStore>>,
+
+    viewport_width: f32,
+    search: String,
+    server_address: String,
+    sign_in: Rc<RefCell<ServerSignInInput>>,
+    sign_in_abort: Rc<RefCell<Option<AbortHandle>>>,
+    onboarding_dismissed: bool,
+    notifications_open: bool,
+    reorder: bool,
+    selected: HashSet<String>,
+    sync_input: Option<LyricsSyncInput>,
+    sync_track: Option<String>,
+    sync_tags: beatseam_core::lyrics::Tags,
+
+    details: Rc<RefCell<HashMap<String, TrackDetails>>>,
+    details_fill_started: bool,
+    lyrics_requested: HashSet<String>,
+    scanning: Rc<RefCell<HashSet<String>>>,
+    remote: Rc<RefCell<Vec<beatseam_server_mode::RemotePlayback>>>,
+    last_remote_ms: u64,
+    is_adding_folder: bool,
+    continue_error: Option<String>,
+    pending_open_url: Option<String>,
+    player_errors: Rc<RefCell<Vec<String>>>,
+    pending_sync_open: Option<Rc<RefCell<Option<(String, LyricsSyncInput, beatseam_core::lyrics::Tags)>>>>,
+}
+
+impl DesktopHost {
+    pub fn boot(data_dir: PathBuf) -> Result<Self, String> {
+        std::fs::create_dir_all(&data_dir).map_err(|e| format!("{}: {e}", data_dir.display()))?;
+        let store = Arc::new(SqliteLibraryStore::open(&data_dir.join("beatseam.db")).map_err(|e| e.to_string())?);
+        let runtime = LocalRuntime::new();
+
+        let local_files = Arc::new(StdFileAccess::new());
+        let roots = PersistentRoots::load(&data_dir.join("roots.json"));
+        roots.apply(&local_files);
+
+        let server: ServerCell = Rc::new(RefCell::new(None));
+        let mode: DesktopServer = drive(
+            &runtime,
+            ServerMode::open(ServerModeDeps {
+                store: store.clone(),
+                transport: UreqTransport::new(),
+                runtime: SharedRuntime(runtime.clone()),
+                secret_store: FileSecretStore::new(data_dir.join("secret.token")),
+                device_name: Box::new(|| "Beatseam Desktop".to_owned()),
+                new_id: Box::new(|| random_id(&mut platform_desktop::random_bytes, DEFAULT_ID_LENGTH)),
+                same_origin: false,
+            }),
+        )
+        .map_err(|e| e.to_string())?;
+        *server.borrow_mut() = Some(mode.clone());
+
+        let offline: DesktopOffline = drive(
+            &runtime,
+            OfflineLibrary::open(
+                FsOfflineBackend::new(data_dir.join("offline")),
+                store.clone(),
+                DownloadSource { server: server.clone() },
+                SharedRuntime(runtime.clone()),
+                beatseam_core::offline::OfflineOptions::default(),
+            ),
+        )
+        .map_err(|e| e.to_string())?;
+
+        let files = Arc::new(ModeAwareFileAccess::new(
+            SharedStdFileAccess(local_files.clone()),
+            mode.clone(),
+            offline.clone(),
+        ));
+        let scanning = Rc::new(RefCell::new(HashSet::new()));
+        let jobs = Rc::new(DesktopJobs::new(files.clone(), store.clone(), runtime.clone(), server.clone(), scanning.clone()));
+        let loader = jobs.loader();
+
+        let (rate, _channels) = default_output_format().unwrap_or((48_000, 2));
+        let engine = Rc::new(MixerEngine::new(files.clone(), rate));
+        let player_errors: Rc<RefCell<Vec<String>>> = Rc::default();
+        let resolve: ResolveTrack = {
+            let store = store.clone();
+            Rc::new(move |id: &str| {
+                let id = id.to_owned();
+                let store = store.clone();
+                Box::pin(async move {
+                    let tracks = store.list_all_tracks().await.map_err(|e| e.to_string())?;
+                    tracks
+                        .iter()
+                        .find(|t| t.file_id == id)
+                        .map(track_to_file_ref)
+                        .ok_or_else(|| format!("unknown track {id}"))
+                })
+            })
+        };
+        let errors = player_errors.clone();
+        let player = PlaylistPlayer::new(
+            engine.clone(),
+            runtime.clone(),
+            resolve,
+            PlaylistPlayerOptions {
+                on_error: Some(Rc::new(move |message, id| {
+                    errors.borrow_mut().push(match id {
+                        Some(id) => format!("{message} ({id})"),
+                        None => message.to_owned(),
+                    });
+                })),
+                ..Default::default()
+            },
+        );
+        let live = Rc::new(LivePlayback::new(player.get_state()));
+
+        let server_active = {
+            let cell = server.clone();
+            Rc::new(move || cell.borrow().as_ref().is_some_and(|m| m.is_active()))
+        };
+        let always_rescan_root = {
+            let cell = server.clone();
+            Rc::new(move |root_id: &str| {
+                cell.borrow()
+                    .as_ref()
+                    .is_some_and(|m| m.roots().iter().any(|r| r.id == root_id))
+            })
+        };
+        let on_playback_persisted = {
+            let cell = server.clone();
+            let player = player.clone();
+            Some(Rc::new(move |state: &beatseam_core::library_store::PlaybackState| {
+                if let Some(mode) = cell.borrow().as_ref() {
+                    let playing = player.get_state().track.status == TrackPlayerStatus::Playing;
+                    mode.push_playback_state(state, playing);
+                }
+            }) as Rc<dyn Fn(&beatseam_core::library_store::PlaybackState)>)
+        };
+        let on_synced_setting = {
+            let cell = server.clone();
+            let runtime = runtime.clone();
+            Some(Rc::new(move |key: &str, value: &str| {
+                let key = key.to_owned();
+                let value = value.to_owned();
+                let cell = cell.clone();
+                runtime.spawn(Box::pin(async move {
+                    let mode = cell.borrow().clone();
+                    if let Some(mode) = mode {
+                        mode.mutations()
+                            .enqueue(MutationDto::SettingSet {
+                                op_id: random_id(&mut platform_desktop::random_bytes, DEFAULT_ID_LENGTH),
+                                key,
+                                value,
+                            })
+                            .await;
+                    }
+                }));
+            }) as Rc<dyn Fn(&str, &str)>)
+        };
+
+        let app = App::new(beatseam_app::AppConfig {
+            store: Rc::new(Store::new(AppState::default())),
+            file_access: files.clone(),
+            background_file_access: files.clone(),
+            library_store: store.clone(),
+            player: player.clone(),
+            live: live.clone(),
+            jobs,
+            runtime: runtime.clone(),
+            server_active,
+            always_rescan_root,
+            on_playback_persisted,
+            on_synced_setting,
+        });
+
+        let ticker = {
+            let app = app.clone();
+            PlaybackTicker::start(PlaybackTickerOptions {
+                live: live.clone(),
+                player: player.clone(),
+                runtime: runtime.clone(),
+                on_tick: Some(Rc::new(move |state| app.persist_position_if_due(state))),
+                interval_ms: PLAYBACK_TICK_MS,
+                background: None,
+            })
+        };
+        let audio = match CpalOutput::start(engine.core()) {
+            Ok(audio) => Some(audio),
+            Err(e) => {
+                eprintln!("audio output unavailable: {e}");
+                None
+            }
+        };
+
+        let onboarding_store = store.clone();
+        let onboarding_dismissed = drive(&runtime, async move {
+            onboarding_store.get_setting(ONBOARDING_DONE_KEY).await.ok().flatten().is_some()
+        });
+
+        let host = Self {
+            app: app.clone(),
+            player,
+            engine,
+            _audio: audio,
+            _ticker: ticker,
+            files,
+            local_files,
+            store: store.clone(),
+            runtime: runtime.clone(),
+            started: Instant::now(),
+            roots,
+            server,
+            offline,
+            loader,
+            viewport_width: 1100.0,
+            search: String::new(),
+            server_address: String::new(),
+            sign_in: Rc::new(RefCell::new(ServerSignInInput::default())),
+            sign_in_abort: Rc::new(RefCell::new(None)),
+            onboarding_dismissed,
+            notifications_open: false,
+            reorder: false,
+            selected: HashSet::new(),
+            sync_input: None,
+            sync_track: None,
+            sync_tags: beatseam_core::lyrics::Tags::default(),
+            details: Rc::new(RefCell::new(HashMap::new())),
+            details_fill_started: false,
+            lyrics_requested: HashSet::new(),
+            scanning,
+            remote: Rc::new(RefCell::new(Vec::new())),
+            last_remote_ms: 0,
+            is_adding_folder: false,
+            continue_error: None,
+            pending_open_url: None,
+            player_errors,
+            pending_sync_open: None,
+        };
+
+        // Startup restore: settings, then the last playback state (which refreshes the library behind it).
+        let app2 = app.clone();
+        let store2 = store.clone();
+        runtime.spawn(Box::pin(async move {
+            let _ = app2.load_settings(ThemeMode::Light).await;
+            let stored = store2.get_playback_state().await.ok().flatten();
+            app2.restore_playback(stored, Rc::new(|| false)).await;
+        }));
+
+        Ok(host)
+    }
+
+    fn spawn(&self, future: impl std::future::Future<Output = ()> + 'static) {
+        self.runtime.spawn(Box::pin(future));
+    }
+
+    fn store_dispatch(&self, f: impl FnOnce(&mut AppState) + 'static) {
+        self.app.store().dispatch(f);
+    }
+
+    fn callbacks(&self) -> PlaylistActionCallbacks {
+        let app = self.app.clone();
+        let runtime = self.runtime.clone();
+        PlaylistActionCallbacks {
+            rescan: Some(Rc::new(move |_root_id: &str| {
+                let app = app.clone();
+                runtime.spawn(Box::pin(async move {
+                    let _ = app.refresh_library(false).await;
+                }));
+            })),
+            on_opened: Some({
+                let app = self.app.clone();
+                Rc::new(move |playlist: &beatseam_core::library_store::PlaylistRecord, root_id: &str| {
+                    app.patch_playback(
+                        PlaybackPatch {
+                            opened_playlist_id: Some(beatseam_core::library_store::OpenedPlaylist::Playlist(playlist.id.clone())),
+                            opened_root_id: Some(Some(root_id.to_owned())),
+                            ..Default::default()
+                        },
+                        0,
+                    );
+                })
+            }),
+        }
+    }
+
+    fn context_for(&self, root_id: &str, playlist_id: &str) -> Option<PlaylistContext> {
+        self.app.store().read(|s| {
+            let root = s.library.roots_with_library().into_iter().find(|r| r.root.id == root_id)?;
+            let playlist = root.playlists.iter().find(|p| p.id == playlist_id)?.clone();
+            let tracks: Vec<TrackRecord> =
+                playlist.track_file_ids.iter().filter_map(|id| root.tracks_by_id.get(id).cloned()).collect();
+            Some(PlaylistContext { root: root.root.clone(), playlist, tracks })
+        })
+    }
+
+    fn show_onboarding(&self) -> bool {
+        if self.onboarding_dismissed {
+            return false;
+        }
+        if self.server.borrow().as_ref().is_some_and(|m| m.is_active()) {
+            return false;
+        }
+        self.roots.is_empty()
+    }
+
+    fn mode(&self) -> Option<DesktopServer> {
+        self.server.borrow().clone()
+    }
+
+    fn spawn_fill_details(&self) {
+        let store = self.store.clone();
+        let details = self.details.clone();
+        let offline = self.offline.clone();
+        self.spawn(async move {
+            let Ok(tracks) = store.list_all_tracks().await else { return };
+            for (i, track) in tracks.iter().enumerate() {
+                let metadata = store.get_metadata(&track.file_id).await.ok().flatten();
+                let cover = store.get_cover_art(&track.file_id).await.ok().flatten();
+                let has_lyrics = store.get_lyrics_assignment(&track.file_id).await.ok().flatten().is_some();
+                {
+                    let mut map = details.borrow_mut();
+                    let entry = map.entry(track.file_id.clone()).or_default();
+                    if entry.metadata.is_none() {
+                        entry.metadata = metadata;
+                    }
+                    if entry.cover_art_uri.is_none() {
+                        entry.cover_art_uri = cover;
+                    }
+                    entry.has_lyrics = entry.has_lyrics || has_lyrics;
+                    entry.offline_available = offline.is_available(&track.file_id);
+                }
+                if i % 50 == 49 {
+                    beatseam_core::tasks::yield_now().await;
+                }
+            }
+        });
+    }
+
+    fn ensure_current_lyrics(&mut self) {
+        let Some(current) = self.player.get_state().current_file_id else { return };
+        if self.lyrics_requested.contains(&current) {
+            return;
+        }
+        self.lyrics_requested.insert(current.clone());
+        {
+            let mut map = self.details.borrow_mut();
+            map.entry(current.clone()).or_default().lyrics_loading = true;
+        }
+        let loader = self.loader.clone();
+        let store = self.store.clone();
+        let details = self.details.clone();
+        self.spawn(async move {
+            let scopes = store.get_lyrics_scopes().await.unwrap_or_default();
+            let lyrics = loader.load_assigned_lyrics(&scopes, &current).await.ok().flatten();
+            let mut map = details.borrow_mut();
+            let entry = map.entry(current).or_default();
+            entry.lyrics_loading = false;
+            if lyrics.is_some() {
+                entry.has_lyrics = true;
+                entry.lyrics = lyrics;
+            }
+        });
+    }
+
+    fn sync_cursor(&self) -> Option<usize> {
+        let input = self.sync_input.as_ref()?;
+        Some(input.cursor.unwrap_or_else(|| {
+            input.entries.iter().position(|e| e.time_seconds.is_none()).unwrap_or(input.entries.len())
+        }))
+    }
+
+    fn open_lyrics_editor(&mut self) {
+        let Some(current) = self.player.get_state().current_file_id else { return };
+        let loader = self.loader.clone();
+        let store = self.store.clone();
+        let app = self.app.clone();
+        let details = self.details.clone();
+        // The editor's input lands through a shared slot the pump drains (the spawn runs on the local executor).
+        let slot: Rc<RefCell<Option<(String, LyricsSyncInput, beatseam_core::lyrics::Tags)>>> = Rc::new(RefCell::new(None));
+        let slot2 = slot.clone();
+        let player = self.player.clone();
+        self.spawn(async move {
+            let scopes = store.get_lyrics_scopes().await.unwrap_or_default();
+            match loader.load_assigned_lyrics(&scopes, &current).await {
+                Ok(Some(parsed)) => {
+                    let state = player.get_state();
+                    *slot2.borrow_mut() = Some((
+                        current.clone(),
+                        LyricsSyncInput {
+                            entries: parsed.lines,
+                            cursor: None,
+                            position_seconds: state.track.position_seconds,
+                            duration_seconds: state.track.duration_seconds,
+                            modality: SyncInputModality::Keyboard,
+                            saving: false,
+                            tooltip_key: None,
+                            edge_preview: None,
+                            pressed_edge: None,
+                        },
+                        parsed.tags,
+                    ));
+                }
+                _ => {
+                    app.add_error("Lyrics editor", Some("No lyrics to sync for this track."));
+                }
+            }
+            let _ = details;
+        });
+        self.pending_sync_open = Some(slot);
+    }
+}
+
+impl UiHost for DesktopHost {
+    fn model(&self) -> AppViewModel {
+        let live = self.player.get_state();
+        let mut tracks = self.details.borrow().clone();
+        for (id, details) in tracks.iter_mut() {
+            details.offline_available = self.offline.is_available(id);
+        }
+        let extras = AppExtras {
+            now_ms: self.runtime.now_ms() as f64,
+            tracks,
+            next_file_id: self.player.get_next_file_id(),
+            settled_current_file_id: None,
+            settled_next_file_id: None,
+            remote_playback: self.remote.borrow().clone(),
+            server_status: self.server.borrow().as_ref().map(|m| m.get_status()),
+            scanning_root_ids: self.scanning.borrow().clone(),
+            is_adding_folder: self.is_adding_folder,
+            continue_error: self.continue_error.clone(),
+            lyrics_error: None,
+        };
+        let sign_in = self.sign_in.borrow().clone();
+        let options = AppOptions {
+            tier: ViewportTier::from_width(self.viewport_width),
+            onboarding: self.show_onboarding().then(|| OnboardingInput {
+                sign_in: sign_in.clone(),
+                setup_required: false,
+            }),
+            server_sign_in: sign_in,
+            reorder_mode: self.reorder,
+            selected_file_ids: self.selected.clone(),
+            lyrics_sync: self.sync_input.clone().map(|mut s| {
+                s.position_seconds = live.track.position_seconds;
+                s.duration_seconds = live.track.duration_seconds;
+                s
+            }),
+            notifications_open: self.notifications_open,
+        };
+        let mut model = self.app.store().read(|s| build_app(s, &live, &extras, &options));
+        // The shared view model has no search query (the TS screens filter before building tracks), so the
+        // desktop filters the built rows by the details strings they already carry.
+        let query = self.search.trim().to_lowercase();
+        if !query.is_empty()
+            && let Some(playlist) = &mut model.playlist
+        {
+            playlist.track_list.rows.retain(|row| {
+                row.title.to_lowercase().contains(&query)
+                    || row.subtitle.as_deref().is_some_and(|s| s.to_lowercase().contains(&query))
+            });
+        }
+        model
+    }
+
+    fn pump(&mut self) {
+        let now = self.started.elapsed().as_millis() as u64;
+        self.runtime.set_now(now);
+        self.engine.poll_events();
+        self.runtime.run_until_stalled();
+
+        let errors: Vec<String> = self.player_errors.borrow_mut().drain(..).collect();
+        for error in errors {
+            self.app.add_error("Playback error", Some(&error));
+        }
+
+        if !self.details_fill_started {
+            self.details_fill_started = true;
+            self.spawn_fill_details();
+        }
+        self.ensure_current_lyrics();
+
+        let drained = self.pending_sync_open.as_ref().and_then(|slot| slot.borrow_mut().take());
+        if let Some((track, input, tags)) = drained {
+            self.sync_track = Some(track);
+            self.sync_input = Some(input);
+            self.sync_tags = tags;
+            self.pending_sync_open = None;
+        }
+
+        if now.saturating_sub(self.last_remote_ms) > 30_000 {
+            self.last_remote_ms = now;
+            if let Some(mode) = self.mode()
+                && mode.is_active()
+            {
+                let remote = self.remote.clone();
+                self.spawn(async move {
+                    if let Ok(list) = mode.other_devices_playback().await {
+                        *remote.borrow_mut() = list;
+                    }
+                });
+            }
+        }
+    }
+
+    fn search_query(&self) -> String {
+        self.search.clone()
+    }
+
+    fn set_search_query(&mut self, query: String) {
+        self.search = query;
+    }
+
+    fn set_server_address(&mut self, address: String) {
+        self.sign_in.borrow_mut().address = address.clone();
+        self.server_address = address;
+    }
+
+    fn set_viewport_width(&mut self, width: f32) {
+        self.viewport_width = width;
+    }
+
+    fn toggle_notifications(&mut self) {
+        self.notifications_open = !self.notifications_open;
+    }
+
+    fn take_open_url(&mut self) -> Option<String> {
+        self.pending_open_url.take()
+    }
+
+    fn add_folder_path(&mut self, path: PathBuf) {
+        self.is_adding_folder = true;
+        match self.roots.add(&self.local_files, &path, RootKind::Library) {
+            Ok(_) => {
+                let app = self.app.clone();
+                self.spawn(async move {
+                    let _ = app.refresh_library(false).await;
+                });
+            }
+            Err(e) => self.app.add_error("Couldn't add that folder", Some(&e)),
+        }
+        self.is_adding_folder = false;
+    }
+
+    fn add_lyrics_folder_path(&mut self, path: PathBuf) {
+        match self.roots.add(&self.local_files, &path, RootKind::Lyrics) {
+            Ok(root) => {
+                let store = self.store.clone();
+                let app = self.app.clone();
+                let root_id = root.id.clone();
+                self.spawn(async move {
+                    let _ = store
+                        .add_lyrics_scope(beatseam_core::library_store::LyricsScope {
+                            root_id,
+                            relative_path: String::new(),
+                        })
+                        .await;
+                    let _ = app.refresh_library(false).await;
+                });
+            }
+            Err(e) => self.app.add_error("Couldn't add that lyrics folder", Some(&e)),
+        }
+    }
+
+    fn pick_lyrics_file_path(&mut self, path: PathBuf) {
+        let Some(current) = self.player.get_state().current_file_id else { return };
+        let Some((root_id, relative)) = self.root_and_relative(&path) else {
+            self.app.add_error("Lyrics file", Some("that file isn't inside a library folder"));
+            return;
+        };
+        let file_id = format!("{root_id}:{relative}");
+        let store = self.store.clone();
+        let details = self.details.clone();
+        self.lyrics_requested.remove(&current);
+        self.spawn(async move {
+            let _ = store.put_lyrics_assignment(&current, Some(file_id)).await;
+            let mut map = details.borrow_mut();
+            let entry = map.entry(current).or_default();
+            entry.has_lyrics = true;
+            entry.lyrics = None;
+            entry.lyrics_loading = false;
+        });
+    }
+
+    fn create_playlist_folder(&mut self, root_id: String, path: PathBuf) {
+        let Some((_root_path, relative)) = self.relative_to_roots(&path) else {
+            self.app.add_error("Create playlist", Some("that folder isn't inside this library"));
+            return;
+        };
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Playlist".to_owned());
+        let files = self.files.clone();
+        let app = self.app.clone();
+        self.spawn(async move {
+            match find_playlist_candidate_tracks(&*files, &root_id, &relative, &LoftyTagReader).await {
+                Ok(candidates) => match write_playlist_file(&*files, &root_id, &relative, &name, &candidates).await {
+                    Ok(_) => {
+                        let _ = app.refresh_library(false).await;
+                    }
+                    Err(e) => app.add_error("Create playlist", Some(&e.to_string())),
+                },
+                Err(e) => app.add_error("Create playlist", Some(&e.to_string())),
+            }
+        });
+    }
+
+    fn dispatch(&mut self, action: Action) {
+        match action {
+            // Navigation / overlays
+            Action::OpenNowPlaying => self.store_dispatch(|s| s.navigation.now_playing_open_changed(true)),
+            Action::CloseNowPlaying => self.store_dispatch(|s| s.navigation.now_playing_open_changed(false)),
+            Action::OpenSettings => self.store_dispatch(|s| s.navigation.settings_opened()),
+            Action::CloseSettings => self.store_dispatch(|s| s.navigation.settings_closed()),
+            Action::OpenServerScreen => self.store_dispatch(|s| s.navigation.server_screen_opened()),
+            Action::CloseServerScreen => self.store_dispatch(|s| s.navigation.server_screen_closed()),
+            Action::OpenExternalConnections => self.store_dispatch(|s| s.navigation.external_connections_opened()),
+            Action::CloseExternalConnections => self.store_dispatch(|s| s.navigation.external_connections_closed()),
+            Action::OpenLibrary => self.store_dispatch(|s| s.navigation.library_screen_opened()),
+            Action::Back => self.go_back(),
+            Action::OpenLyricsEditor => self.open_lyrics_editor(),
+            Action::CloseLyricsEditor => {
+                self.sync_input = None;
+                self.store_dispatch(|s| s.navigation.lyrics_editor_open_changed(false));
+            }
+            Action::CloseLyricsPicker => self.store_dispatch(|s| s.navigation.lyrics_picker_open_changed(false)),
+            Action::OpenLyricsPicker => {
+                // Intercepted by the view (file dialog); reaching here means no dialog was available.
+                self.app.add_error("Lyrics picker", Some("Choose a lyrics file from the file dialog."));
+            }
+            Action::Backspace => {}
+            Action::OpenUrl { url } => self.pending_open_url = Some(url),
+            Action::OpenApprovalPage { url } => self.pending_open_url = Some(url),
+            Action::CreateFirstAccount { url } => self.pending_open_url = Some(url),
+            Action::ReportLyrics { file_id } => {
+                let app = self.app.clone();
+                if let Some(mode) = self.mode() {
+                    self.spawn(async move {
+                        if let Err(e) = mode.report_lyrics(&file_id, None).await {
+                            app.add_error("Report lyrics", Some(&e.to_string()));
+                        } else {
+                            app.add_error("Lyrics reported", Some("Thanks — an admin will take a look."));
+                        }
+                    });
+                }
+            }
+
+            // Playback
+            Action::PlayTrack { file_id } => self.play_track(file_id),
+            Action::PlayPause => {
+                if self.player.get_state().track.status == TrackPlayerStatus::Playing {
+                    self.player.pause();
+                } else {
+                    self.player.play();
+                }
+            }
+            Action::NextTrack => {
+                let player = self.player.clone();
+                self.spawn(async move {
+                    player.next(false).await;
+                });
+            }
+            Action::PreviousTrack => {
+                let player = self.player.clone();
+                self.spawn(async move {
+                    player.previous(false).await;
+                });
+            }
+            Action::SeekTo { position_seconds } => self.player.seek(position_seconds),
+            Action::SetVolume { volume } => {
+                self.player.set_volume(volume);
+                self.app.patch_playback(
+                    PlaybackPatch { volume: Some(volume), ..Default::default() },
+                    beatseam_app::RAPID_PLAYBACK_PATCH_DEBOUNCE_MS,
+                );
+            }
+            Action::ToggleShuffle => {
+                let enabled = !self.player.get_state().shuffle_enabled;
+                self.player.set_shuffle(enabled);
+                self.app.patch_playback(PlaybackPatch { shuffle_enabled: Some(enabled), ..Default::default() }, 0);
+            }
+            Action::CycleLoop { from } => {
+                let next = match from {
+                    LoopMode::Off => LoopMode::All,
+                    LoopMode::All => LoopMode::One,
+                    LoopMode::One => LoopMode::Off,
+                };
+                self.player.set_loop_mode(next);
+                self.app.patch_playback(PlaybackPatch { loop_mode: Some(next), ..Default::default() }, 0);
+            }
+            Action::ToggleLyricsEnabled => {
+                let current = self.app.store().read(|s| s.settings.values.lyrics_enabled);
+                self.app.update_settings(SettingsPatch { lyrics_enabled: Some(!current), ..Default::default() });
+            }
+
+            // Library
+            Action::AddFolder | Action::AddLyricsFolder | Action::AddLyricsFolderScope => {
+                // Intercepted by the view's file dialog.
+            }
+            Action::RescanRoot { .. } => {
+                let app = self.app.clone();
+                self.spawn(async move {
+                    let _ = app.refresh_library(false).await;
+                });
+            }
+            Action::RemoveRoot { root_id } => {
+                self.roots.remove(&root_id);
+                let files = self.files.clone();
+                let app = self.app.clone();
+                self.spawn(async move {
+                    let _ = files.revoke_root(&root_id).await;
+                    let _ = app.refresh_library(false).await;
+                });
+            }
+            Action::StartCreatePlaylist { .. } => {
+                // Intercepted by the view's folder dialog.
+            }
+            Action::OpenUnplaylisted { root_id } => {
+                let callbacks = self.callbacks();
+                let app = self.app.clone();
+                self.spawn(async move {
+                    app.show_unplaylisted(&root_id, &callbacks).await;
+                });
+            }
+            Action::OpenNowPlayingPlaylist => {
+                let context = self.app.store().read(|s| s.navigation.playing_context.clone());
+                if let Some(context) = context {
+                    let callbacks = self.callbacks();
+                    self.app.open_playlist(context, &callbacks);
+                }
+            }
+            Action::OpenPlaylist { root_id, playlist_id } => {
+                if let Some(context) = self.context_for(&root_id, &playlist_id) {
+                    let callbacks = self.callbacks();
+                    self.app.open_playlist(context, &callbacks);
+                }
+            }
+            Action::ContinueOnDevice { device_id } => {
+                let remote = self.remote.borrow().iter().find(|r| r.device_id == device_id).cloned();
+                if let Some(remote) = remote {
+                    let app = self.app.clone();
+                    self.spawn(async move {
+                        if let Err(e) = app.continue_playback(&remote).await {
+                            app.add_error("Couldn't continue playback", Some(&e));
+                        }
+                    });
+                } else {
+                    self.continue_error = Some("That device's playback is no longer available.".into());
+                }
+            }
+            Action::RemoveLyricsScope { root_id, relative_path } => {
+                let store = self.store.clone();
+                let app = self.app.clone();
+                self.spawn(async move {
+                    let _ = store.remove_lyrics_scope(&root_id, &relative_path).await;
+                    let _ = app.refresh_library(false).await;
+                });
+            }
+
+            // Playlist screen
+            Action::ToggleReorderMode => {
+                self.reorder = !self.reorder;
+                if !self.reorder {
+                    self.selected.clear();
+                }
+            }
+            Action::ToggleSelectTrack { file_id } => {
+                if !self.selected.insert(file_id.clone()) {
+                    self.selected.remove(&file_id);
+                }
+            }
+            Action::RemoveSelectedTracks => {
+                let ids: Vec<String> = self.selected.drain().collect();
+                let callbacks = self.callbacks();
+                let app = self.app.clone();
+                self.reorder = false;
+                self.spawn(async move {
+                    app.remove_open_playlist_tracks(&ids, &callbacks).await;
+                });
+            }
+            Action::EditRawPlaylist => {
+                self.app.add_error("Edit raw playlist", Some("The raw .m3u8 editor isn't available on desktop yet."));
+            }
+            Action::RenamePlaylist => {
+                self.app.add_error("Rename playlist", Some("Renaming needs a name prompt, which desktop doesn't have yet."));
+            }
+            Action::DeletePlaylist => {
+                let app = self.app.clone();
+                self.spawn(async move {
+                    app.delete_open_user_playlist().await;
+                });
+            }
+            Action::AddPendingTrackToPlaylist { playlist_id, at_start } => {
+                let record = self.app.store().read(|s| {
+                    s.library
+                        .roots_with_library()
+                        .iter()
+                        .flat_map(|r| r.playlists.iter())
+                        .find(|p| p.id == playlist_id)
+                        .cloned()
+                });
+                if let Some(record) = record {
+                    let callbacks = self.callbacks();
+                    let app = self.app.clone();
+                    self.spawn(async move {
+                        app.add_pending_track_to_playlist(&record, at_start, &callbacks).await;
+                    });
+                }
+            }
+            Action::OpenAddToPlaylistDialog { file_id } => {
+                let track = self.app.store().read(|s| {
+                    s.library
+                        .roots_with_library()
+                        .iter()
+                        .find_map(|r| r.tracks_by_id.get(&file_id).cloned())
+                        .or_else(|| {
+                            s.navigation
+                                .playing_context
+                                .as_ref()
+                                .and_then(|c| c.tracks.iter().find(|t| t.file_id == file_id).cloned())
+                        })
+                });
+                self.store_dispatch(move |s| s.navigation.add_to_playlist_track_set(track));
+            }
+            Action::DismissAddToPlaylistDialog => {
+                self.store_dispatch(|s| s.navigation.add_to_playlist_track_set(None));
+            }
+
+            // Settings
+            Action::SetTheme { theme_mode } => {
+                self.app.update_settings(SettingsPatch { theme_mode: Some(theme_mode), ..Default::default() });
+            }
+            Action::SetAccent { accent_id } => {
+                self.app.update_settings(SettingsPatch {
+                    accent_color: Some(accent_id),
+                    ..Default::default()
+                });
+            }
+            Action::SetVolumeNormalization { enabled } => {
+                self.app.update_settings(SettingsPatch {
+                    volume_normalization_enabled: Some(enabled),
+                    ..Default::default()
+                });
+            }
+            Action::SetCrossfadeSeconds { seconds } => {
+                self.player.set_crossfade_seconds(seconds);
+                self.app.update_settings(SettingsPatch { crossfade_seconds: Some(seconds), ..Default::default() });
+            }
+            Action::SetShowVolumeButtonOnNowPlaying { enabled } => {
+                self.app.update_settings(SettingsPatch {
+                    show_volume_button_on_now_playing: Some(enabled),
+                    ..Default::default()
+                });
+            }
+            Action::SetDiscordRichPresence { enabled } => {
+                // Stored like on every platform; the Windows/desktop presence bridge is a later native module.
+                self.app.update_settings(SettingsPatch {
+                    discord_rich_presence_enabled: Some(enabled),
+                    ..Default::default()
+                });
+            }
+            Action::ResetSettings => {
+                self.app.reset_settings(ThemeMode::Light);
+            }
+            Action::CloseResetConfirm => {}
+
+            // Server
+            Action::SyncServer => {
+                let app = self.app.clone();
+                self.spawn(async move {
+                    app.sync_server_library().await;
+                });
+            }
+            Action::SignOutServer => {
+                let app = self.app.clone();
+                if let Some(mode) = self.mode() {
+                    self.spawn(async move {
+                        let _ = mode.sign_out().await;
+                        let _ = app.refresh_library(false).await;
+                    });
+                }
+            }
+            Action::ManageAccount => {
+                if let Some(mode) = self.mode() {
+                    let url = mode.get_status().url;
+                    if !url.is_empty() {
+                        self.pending_open_url = Some(url);
+                    }
+                }
+            }
+            Action::SetCacheOnPlay { enabled } => {
+                let offline = self.offline.clone();
+                self.spawn(async move {
+                    let _ = offline.set_cache_on_play(enabled).await;
+                });
+            }
+            Action::SetStorageBudget { bytes } => {
+                let offline = self.offline.clone();
+                self.spawn(async move {
+                    let _ = offline.set_budget_bytes(bytes).await;
+                });
+            }
+            Action::ResumeOfflineDownloads => self.offline.resume(),
+            Action::ClearDownloads => {
+                let offline = self.offline.clone();
+                self.spawn(async move {
+                    offline.clear().await;
+                });
+            }
+
+            // Notifications
+            Action::DismissNotification { id } => self.app.dismiss_notification(&id),
+            Action::ClearNotifications => self.app.clear_all_notifications(),
+            Action::RunNotificationAction { id } => self.app.run_notification_action(&id),
+            Action::CloseNotifications => self.notifications_open = false,
+
+            // Server sign-in / onboarding
+            Action::SignIn { address } => self.sign_in(address),
+            Action::CancelSignIn => {
+                if let Some(handle) = self.sign_in_abort.borrow_mut().take() {
+                    handle.abort();
+                }
+                self.sign_in.borrow_mut().phase = SignInPhase::Idle;
+                self.sign_in.borrow_mut().pending_code = None;
+            }
+            Action::UseLocalFolders => {
+                self.onboarding_dismissed = true;
+                let store = self.store.clone();
+                self.spawn(async move {
+                    let _ = store.put_setting(ONBOARDING_DONE_KEY, "1").await;
+                });
+            }
+
+            // Lyrics sync editor
+            Action::SyncMark => self.sync_mark(),
+            Action::SyncBack => self.sync_back(),
+            Action::SyncBreak => self.sync_break(),
+            Action::SyncSkip => self.sync_skip(),
+            Action::SyncSave => self.sync_save(),
+            Action::SyncCancel => {
+                self.sync_input = None;
+                self.sync_track = None;
+            }
+            Action::SyncSeekBy { delta_seconds } => {
+                let state = self.player.get_state();
+                let next = (state.track.position_seconds + delta_seconds).clamp(0.0, state.track.duration_seconds.max(0.0));
+                self.player.seek(next);
+                if let Some(input) = &mut self.sync_input {
+                    input.position_seconds = next;
+                }
+            }
+        }
+    }
+}
+
+impl DesktopHost {
+    fn go_back(&mut self) {
+        if self.sync_input.is_some() {
+            self.sync_input = None;
+            self.sync_track = None;
+            return;
+        }
+        let (external, server, settings, now_open, is_playlist) = self.app.store().read(|s| {
+            (
+                s.navigation.external_connections_open,
+                s.navigation.server_screen_open,
+                s.navigation.settings_open,
+                s.navigation.now_playing_open,
+                matches!(s.navigation.screen, ScreenState::Playlist(_)),
+            )
+        });
+        if external {
+            self.store_dispatch(|s| s.navigation.external_connections_closed());
+        } else if server {
+            self.store_dispatch(|s| s.navigation.server_screen_closed());
+        } else if settings {
+            self.store_dispatch(|s| s.navigation.settings_closed());
+        } else if now_open && ViewportTier::from_width(self.viewport_width) == ViewportTier::Narrow {
+            self.store_dispatch(|s| s.navigation.now_playing_open_changed(false));
+        } else if is_playlist {
+            self.store_dispatch(|s| s.navigation.library_screen_opened());
+        }
+    }
+
+    fn play_track(&mut self, file_id: String) {
+        let context = self.app.store().read(|s| {
+            let contains = |c: &PlaylistContext| c.tracks.iter().any(|t| t.file_id == file_id);
+            match &s.navigation.screen {
+                ScreenState::Playlist(c) if contains(c) => Some(c.clone()),
+                _ => s.navigation.playing_context.as_ref().filter(|c| contains(c)).cloned(),
+            }
+        });
+        let context = context.or_else(|| {
+            let found = self.app.store().read(|s| {
+                s.library.roots_with_library().iter().find_map(|r| {
+                    r.playlists
+                        .iter()
+                        .find(|p| p.track_file_ids.contains(&file_id))
+                        .map(|p| (r.root.id.clone(), p.id.clone()))
+                })
+            });
+            found.and_then(|(root_id, playlist_id)| self.context_for(&root_id, &playlist_id))
+        });
+        let Some(context) = context else {
+            self.app.add_error("Play track", Some("That track isn't in a playlist here."));
+            return;
+        };
+        let callbacks = self.callbacks();
+        self.app.open_playlist(context.clone(), &callbacks);
+        self.store_dispatch(|s| s.navigation.playing_context_set_from_screen());
+        let ids: Vec<String> = context.tracks.iter().map(|t| t.file_id.clone()).collect();
+        let player = self.player.clone();
+        let app = self.app.clone();
+        let patch = PlaybackPatch {
+            playlist_id: Some(Some(context.playlist.id.clone())),
+            root_id: Some(Some(context.root.id.clone())),
+            current_track_file_id: Some(Some(file_id.clone())),
+            ..Default::default()
+        };
+        self.spawn(async move {
+            player.set_playlist(ids, Some(&file_id), PlaylistOptions::default()).await;
+            player.play();
+            app.patch_playback(patch, 0);
+            app.player_advanced();
+        });
+    }
+
+    fn sign_in(&mut self, address: String) {
+        let address = if address.trim().is_empty() { self.server_address.clone() } else { address };
+        let Some(mode) = self.mode() else {
+            self.app.add_error("Sign in", Some("The server connection isn't ready yet."));
+            return;
+        };
+        {
+            let mut input = self.sign_in.borrow_mut();
+            input.phase = SignInPhase::Starting;
+            input.error_message = None;
+            input.address = address.clone();
+        }
+        let handle = AbortHandle::new();
+        let signal = handle.signal();
+        *self.sign_in_abort.borrow_mut() = Some(handle);
+        let cell = self.sign_in.clone();
+        let app = self.app.clone();
+        self.spawn(async move {
+            let progress_cell = cell.clone();
+            let result = mode
+                .sign_in_with_device_code(
+                    &address,
+                    move |progress| {
+                        let mut input = progress_cell.borrow_mut();
+                        match progress {
+                            DeviceSignInProgress::Code { user_code, verification_uri, .. } => {
+                                input.phase = SignInPhase::AwaitingApproval;
+                                input.pending_code = Some((user_code, verification_uri));
+                            }
+                            DeviceSignInProgress::Waiting => {
+                                if input.phase == SignInPhase::Starting {
+                                    input.phase = SignInPhase::AwaitingApproval;
+                                }
+                            }
+                        }
+                    },
+                    Some(&signal),
+                )
+                .await;
+            {
+                let mut input = cell.borrow_mut();
+                input.pending_code = None;
+                match &result {
+                    Ok(DeviceSignInResult::SignedIn { .. }) => input.phase = SignInPhase::Idle,
+                    Ok(DeviceSignInResult::Denied) => input.phase = SignInPhase::Denied,
+                    Ok(DeviceSignInResult::Expired) => input.phase = SignInPhase::Expired,
+                    Err(e) => {
+                        input.phase = SignInPhase::Failed;
+                        input.error_message = Some(e.to_string());
+                    }
+                }
+            }
+            if matches!(result, Ok(DeviceSignInResult::SignedIn { .. })) {
+                app.sync_server_library().await;
+            }
+        });
+    }
+
+    fn sync_mark(&mut self) {
+        let Some(cursor) = self.sync_cursor() else { return };
+        if let Some(input) = &mut self.sync_input
+            && cursor < input.entries.len()
+        {
+            let at = input.position_seconds;
+            input.entries[cursor].time_seconds = Some(at);
+            input.cursor = Some(cursor + 1);
+        }
+    }
+
+    fn sync_back(&mut self) {
+        let Some(cursor) = self.sync_cursor() else { return };
+        if cursor == 0 {
+            return;
+        }
+        if let Some(input) = &mut self.sync_input {
+            input.entries[cursor - 1].time_seconds = None;
+            input.cursor = Some(cursor - 1);
+        }
+    }
+
+    fn sync_break(&mut self) {
+        let Some(cursor) = self.sync_cursor() else { return };
+        if let Some(input) = &mut self.sync_input
+            && cursor < input.entries.len()
+        {
+            let at = input.position_seconds;
+            input.entries.insert(
+                cursor,
+                beatseam_core::lyrics::LyricLine { time_seconds: Some(at), text: String::new(), translation: None },
+            );
+            input.cursor = Some(cursor + 1);
+        }
+    }
+
+    fn sync_skip(&mut self) {
+        let Some(cursor) = self.sync_cursor() else { return };
+        if let Some(input) = &mut self.sync_input
+            && cursor < input.entries.len()
+        {
+            input.entries.remove(cursor);
+        }
+    }
+
+    fn sync_save(&mut self) {
+        let (Some(input), Some(track)) = (self.sync_input.clone(), self.sync_track.clone()) else { return };
+        let entries = input.entries.clone();
+        let tags = std::mem::take(&mut self.sync_tags);
+        if let Some(input) = &mut self.sync_input {
+            input.saving = true;
+        }
+        let loader = self.loader.clone();
+        let store = self.store.clone();
+        let files = self.files.clone();
+        let app = self.app.clone();
+        let details = self.details.clone();
+        self.spawn(async move {
+            let scopes = store.get_lyrics_scopes().await.unwrap_or_default();
+            let resolved = loader.resolve_assigned_lyrics_file(&scopes, &track).await;
+            match resolved {
+                Ok(Some((_file_id, file))) => {
+                    let text = format_lrc(&entries, &tags);
+                    let root_id = file.id.split(':').next().unwrap_or_default().to_owned();
+                    match files.write_file_text(&root_id, &file.relative_path, &text).await {
+                        Ok(()) => {
+                            let mut map = details.borrow_mut();
+                            if let Some(entry) = map.get_mut(&track) {
+                                entry.lyrics = None;
+                                entry.lyrics_loading = false;
+                            }
+                        }
+                        Err(e) => app.add_error("Save lyrics", Some(&e.to_string())),
+                    }
+                }
+                _ => app.add_error("Save lyrics", Some("No lyrics file is assigned to this track yet.")),
+            }
+        });
+        // The sync overlay closes on save (the TS screen finishes back on Now Playing); clearing here keeps the
+        // model in sync even though the write itself lands on the executor.
+        self.sync_input = None;
+        self.sync_track = None;
+    }
+
+    /// `(granted root id, root-relative path)` for a picked absolute path, by longest persisted-root prefix.
+    fn root_and_relative(&self, path: &Path) -> Option<(String, String)> {
+        let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+        let clean = PathBuf::from(canonical.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
+        let mut best: Option<(String, String)> = None;
+        for (id, root) in self.roots.entries() {
+            let root_clean = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+            let root_clean = PathBuf::from(root_clean.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
+            if let Ok(relative) = clean.strip_prefix(&root_clean) {
+                let relative = relative.to_string_lossy().replace('\\', "/");
+                if best.as_ref().is_none_or(|(_, r)| relative.len() < r.len()) {
+                    best = Some((id, relative));
+                }
+            }
+        }
+        best
+    }
+
+    fn relative_to_roots(&self, path: &Path) -> Option<(PathBuf, String)> {
+        let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+        let clean = PathBuf::from(canonical.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
+        for (_id, root) in self.roots.entries() {
+            let root_clean = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+            let root_clean = PathBuf::from(root_clean.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
+            if let Ok(relative) = clean.strip_prefix(&root_clean) {
+                return Some((root_clean, relative.to_string_lossy().replace('\\', "/")));
+            }
+        }
+        None
+    }
+}
+
+
+

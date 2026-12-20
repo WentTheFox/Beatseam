@@ -1,0 +1,34 @@
+[package]
+name = "beatseam-desktop"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "The GPUI desktop app binary."
+
+[[bin]]
+name = "beatseam-desktop"
+path = "src/main.rs"
+
+[[bin]]
+name = "beatseam-fixture-render"
+path = "src/fixture_render.rs"
+
+[dependencies]
+# Pinned by git revision, no local patches (docs/rust-gpui-rewrite-plan.md, "Decisions").
+gpui = { git = "https://github.com/zed-industries/zed", rev = "a701d985a8caac9c26f33e61afff4e102a32b303" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "a701d985a8caac9c26f33e61afff4e102a32b303" }
+beatseam-ui = { path = "../beatseam-ui" }
+platform-desktop = { path = "../platform-desktop" }
+beatseam-app = { path = "../beatseam-app" }
+beatseam-core = { path = "../beatseam-core" }
+beatseam-viewmodel = { path = "../beatseam-viewmodel" }
+beatseam-native = { path = "../beatseam-native" }
+beatseam-audio = { path = "../beatseam-audio" }
+beatseam-server-mode = { path = "../beatseam-server-mode" }
+beatseam-api = { path = "../beatseam-api" }
+beatseam-tags = { path = "../beatseam-tags" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_wgpu = { git = "https://github.com/zed-industries/zed", rev = "a701d985a8caac9c26f33e61afff4e102a32b303" }
+beatseam-fixtures = { path = "../beatseam-fixtures" }

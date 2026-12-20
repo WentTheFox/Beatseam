@@ -3,7 +3,8 @@
 Status: **in progress**. Phase 0 and Phase 1 are complete (`crates/`, including `beatseam-viewmodel` and
 `beatseam-fixtures`). Phase 2 is in progress: the server conformance suite is target-agnostic
 (`packages/conformance`) and runs against both servers, and `beatseam-server` on Laravel Rust passes the whole
-suite. The GPUI desktop app and the rest of Phases 2-5 are still to do. It covers the client apps and the server. The phases below are ordered so that each one ends in something
+suite. The GPUI desktop app (`crates/beatseam-ui`, `crates/platform-desktop`, `crates/beatseam-desktop`) is
+built and runs on Windows; the rest of Phases 2-5 are still to do. It covers the client apps and the server. The phases below are ordered so that each one ends in something
 shippable or in a clear go/no-go decision, and the existing React Native apps keep shipping until each platform's
 Rust app reaches parity.
 
@@ -547,6 +548,19 @@ lyrics, settings, server sign-in (device code flow), offline downloads, lyrics p
 notifications center, the 3-tier responsive layout. The GPUI baseline screenshots and accessibility trees are built
 here, alongside the views they cover. Ship it as the Windows build once it reaches feature parity with the RNW app
 and passes the accessibility bar (Narrator). MSIX packaging for the Store job in `native-builds.yml`.
+
+**(done, first cut: `crates/beatseam-ui` renders the whole `AppViewModel` in GPUI at the pinned Zed rev — library,
+playlist/track lists with reorder-mode selection, Now Playing with the canvas-drawn `CrossfadeArt` disc and synced
+lyrics, settings, onboarding, server screen with the device-code sign-in flow, notifications center, restoring
+checklist, the lyrics sync overlay (click + keyboard layer), and the 3-tier pane layout; `crates/platform-desktop`
+provides the local executor runtime, the `ureq` transport, persistent granted roots, a file-backed secret store,
+the filesystem offline-download backend and the cpal output stream; `crates/beatseam-desktop` wires the real
+`beatseam-app` (SQLite store, mode-aware local/server file access, mixer engine, playback ticker, metadata/lyrics
+fills, `ServerMode` sign-in/sync/playback push) behind the `UiHost` trait. `beatseam-fixture-render` renders every
+fixture headlessly to PNG + a11y JSON (Linux only, like the Phase 0 spike — Windows has no headless renderer at
+this rev). Known gaps vs the RNW app: the raw `.m3u8` editor and playlist rename (no name prompt yet), SMTC/media
+keys and Discord rich presence on desktop, DPAPI-backed secret storage, and a Narrator pass. Search filtering is
+done host-side over the built rows because the view model has no query input yet.)**
 
 ### Phase 3: Android
 
