@@ -38,7 +38,7 @@ Settled with the maintainer (November 2026):
 
 | Question | Decision | Consequence for the plan |
 | --- | --- | --- |
-| Server language | **Rust**, same routes, wire format and Postgres schema | `beatseam-server`, Phase 2a |
+| Server language / framework | **Rust on Laravel Rust** (MIT, 0.x beta), same routes, wire format and Postgres schema | `beatseam-server`, Phase 2a. Built-in routing, middleware (sessions + CSRF, request limits), typed validation, models/query builder/migrations, rate limiting, queues, scheduler, mail, storage and full-stack tests. Laravel Rust's ORM is the only database layer (no separate ORM or SQL abstraction). Custom formats must still match the TS server (argon2 hashes, sealed secrets, device tokens, passkeys), verified by tests. Pin the crate version; upgrade in its own PR. |
 | GPUI fork maintenance | **Minimal: consume the community backends as-is.** Pin revisions, no local patches; when a backend lacks something we need, take the fallback instead of fixing it ourselves. | Android may not use GPUI (see below); upstream GPUI is used where it is officially supported |
 | First client to ship | **Windows** (GPUI's official platform, and the weakest RN app today) | Phase 2b is Windows; Android and web follow |
 | Accessibility bar | **Parity with today**: whatever TalkBack/Narrator/browser screen readers can do in the current app must still work. A release blocker per platform. | Rules out canvas rendering on web; makes Android GPUI conditional; must be verified for GPUI on Windows too |
@@ -104,7 +104,7 @@ crates/
   platform-desktop/        # Windows/Linux/macOS impls (std::fs, rusqlite, SMTC/MPRIS, keyring, Discord IPC pipe)
   platform-android/        # JNI glue; reuses the existing Kotlin modules where they make sense
   platform-web/            # wasm-bindgen/web-sys impls (FS Access API, OPFS, IndexedDB/SQLite-wasm, Media Session)
-  beatseam-server/         # axum server binary (replaces apps/server)
+  beatseam-server/         # Laravel Rust app (replaces apps/server)
   beatseam-fixtures/       # deterministic app states + seeded libraries for tests and visual parity (see below)
 apps/android/              # Gradle project: Compose UI (or an Activity hosting the GPUI surface) + foreground service + Kotlin modules
 apps/web-shell/            # index.html, service worker/PWA manifest, Leptos/wasm build (trunk)
@@ -200,23 +200,27 @@ models live in the Rust `cdylib`; with Compose, Kotlin talks to it only through 
 
 `beatseam-server` replaces `apps/server` with the same routes, the same wire format and **the same Postgres schema**,
 so an existing deployment upgrades by swapping the Docker image: no data migration, and a rollback to the TS image
-stays possible during the transition.
+stays possible during the transition. It is a Laravel Rust application, so routing, validation, sessions/CSRF,
+rate limiting, the ORM (models, query builder, migrations and raw `db::query!` queries), queues, scheduling, mail,
+storage and full-stack testing all come from the framework. The conformance suite still guards every existing route
+and behavior, and anything whose format must match the TS server (argon2 hashes, sealed secrets, device tokens,
+passkeys) gets an explicit compatibility test rather than an assumption.
 
-| Concern | TS today | Rust |
+| Concern | TS today | Rust (Laravel Rust) |
 | --- | --- | --- |
-| HTTP | NestJS + Express | `axum` + `tower-http` (compression, static files, request limits) |
-| Database | Prisma 7 (`schema.prisma`, 11 migrations) | `sqlx` (Postgres, compile-time checked queries). The existing migrations become the baseline; `sqlx` takes over from a migration that is a no-op on an up-to-date database, and Prisma's `_prisma_migrations` table is left alone so a rollback still works. |
-| Passwords | `@node-rs/argon2` | `argon2` crate. Both store PHC strings, so existing hashes verify unchanged (covered by a test with hashes produced by the TS server). |
-| Tokens, TOTP, recovery codes | `node:crypto` | `sha2`, `hmac`, `rand`, `subtle`: same formats (base64url tokens, SHA-256 hex at rest) |
+| HTTP | NestJS + Express | Laravel Rust: routing, middleware (sessions, CSRF, compression, request limits), typed validation, rate limiting, static/file responses |
+| Database | Prisma 7 (`schema.prisma`, 11 migrations) | Laravel Rust's ORM: models, query builder, migrations and the `db::query!` raw-query macro over Postgres (`DB_CONNECTION=postgres`). No other ORM or SQL abstraction layer is used. The existing migrations become the baseline in a no-op handover migration, and Prisma's `_prisma_migrations` table is left alone so a rollback still works. `db::query!` covers anything the typed model layer doesn't fit (existing schema details, complex sync queries). |
+| Passwords | `@node-rs/argon2` | Laravel Rust's hashing defaults to bcrypt, which would break existing hashes; keep argon2 (the `argon2` crate or an argon2 driver) so existing PHC strings verify unchanged (covered by a test with hashes produced by the TS server). |
+| Tokens, TOTP, recovery codes | `node:crypto` | Framework crypto/auth helpers plus `sha2`, `hmac`, `rand`, `subtle`: same formats (base64url tokens, SHA-256 hex at rest). TOTP/recovery codes/passkeys use the framework's first-party packages only if they read/write the existing stored format; otherwise ported explicitly. |
 | Secret box (sealed values at rest) | AES-256-GCM, key via HKDF-SHA256 (`beatseam-secret-box` salt) | `aes-gcm` + `hkdf`, byte-compatible; tested against values sealed by the TS server |
-| Passkeys | `@simplewebauthn/server` | `webauthn-rs`. Stored credentials must stay usable: verify the stored public key/counter format against real registrations made by the TS server before switching. |
-| Throttling | `@nestjs/throttler` + `failureLimiter` | `tower_governor` + a port of the failure limiter |
-| Scheduling, job queue | `@nestjs/schedule`, `jobQueue.ts`, worker threads | tokio tasks + a bounded worker pool (`spawn_blocking`/rayon) for decode/analysis |
+| Passkeys | `@simplewebauthn/server` | `webauthn-rs` (or Laravel Rust's passkey package if it can read the stored format). Stored credentials must stay usable: verify the stored public key/counter format against real registrations made by the TS server before switching. |
+| Throttling | `@nestjs/throttler` + `failureLimiter` | Laravel Rust rate limiter (named limiters on routes/login) + a port of the failure limiter; keep the same limits and response shapes. |
+| Scheduling, job queue | `@nestjs/schedule`, `jobQueue.ts`, worker threads | Laravel Rust scheduler/ticks + database queue for scans and background jobs (retries, backoff, failed-job inspection for free), with `task::spawn_blocking`/rayon for decode/analysis workers. Queue workers run as a second process in the same image. |
 | Decode + analysis | ffmpeg subprocess + TS analysis | `beatseam-audio` (symphonia) + `beatseam-core` analysis: the same code the apps run. ffmpeg stays as a fallback for formats symphonia can't read, so nothing that scans today stops scanning. |
 | Tags, embedded lyrics | jsmediatags | `lofty` (shared with the apps) |
 | Covers | sharp | `image` crate (shared with the apps) |
-| Account pages | `public/account.*` + `pages.controller.ts` | served as-is at first, then templated with `askama` if needed |
-| Config | `@nestjs/config` env vars | same env var names (`BEATSEAM_*`, `DATABASE_URL`), so compose files keep working |
+| Account pages | `public/account.*` + `pages.controller.ts` | served as-is at first (static/file responses), then templated with Laravel Rust views if needed |
+| Config | `@nestjs/config` env vars | same env var names (`BEATSEAM_*`, `DATABASE_URL`) mapped into Laravel Rust's config, so compose files keep working (plus the framework's own `.env`/`APP_KEY` for its encryption/session layer) |
 | Web app hosting | serves the Vite build | serves the new web build |
 
 The legacy `/api/roots` + `/library` routes are ported only if something still uses them when the server switches
@@ -508,16 +512,25 @@ real server. Useful for debugging forever after, and proof that core works witho
 1. Make the conformance suite target-agnostic: the server API tests run against a URL, with the in-process hooks
    (clock, scan stack) behind a small test-hook interface both servers implement. Run it against the TS server first
    so it is known-good.
-2. `beatseam-server` on the existing schema: config, health, auth (passwords, sessions + CSRF, TOTP, recovery codes,
-   invites, device-code grants, passkeys), then library/tracks/covers/audio streaming (including range requests),
-   sync + mutations + user data, lyrics (serving, editing, reports), scanner + job queue, account pages,
-   static web hosting.
+2. Scaffold `beatseam-server` as a Laravel Rust app on the existing schema. Use the framework for routing, middleware
+   (sessions + CSRF, request limits), typed validation, rate limiting, its ORM (models, query builder, migrations and
+   `db::query!` queries), queues, scheduler, storage and tests; no separate ORM or SQL abstraction layer. Then:
+   config, health, auth (passwords preserving argon2 hashes, sessions + CSRF, TOTP, recovery codes, invites,
+   device-code grants, passkeys), library/tracks/covers/audio streaming (including range requests), sync + mutations
+   + user data, lyrics (serving, editing, reports), scanner + job queue (framework queues/scheduler with
+   `beatseam-audio`/`beatseam-core` workers), account pages, static web hosting.
 3. Before the switch, remove `fileAccess.server.ts`/`fileAccess.composite.ts` from the TS web app (the legacy
    `/api/roots` + `/library` routes are not ported) and ship that, so no client calls them any more.
-4. Compatibility tests specific to the switch: verify password hashes, sealed secrets, device tokens and
-   passkeys created by the TS server, and switch a copy of a real database back and forth between the two images.
-5. Ship as the Docker image once the whole conformance suite passes. Keep the TS image buildable for one release as
-   the rollback path.
+4. Compatibility tests specific to the switch: verify argon2 password hashes (not bcrypt), sealed secrets, device
+   tokens and passkeys created by the TS server, and switch a copy of a real database back and forth between the two
+   images.
+5. Ship as the Docker image once the whole conformance suite passes, running both the HTTP server and a framework
+   queue worker. Keep the TS image buildable for one release as the rollback path.
+
+Laravel Rust is a 0.x beta (first beta December 2026), so pin its version in `Cargo.toml` and upgrade deliberately.
+Where a framework gap shows up, work around it inside Laravel Rust's own extension points (custom handlers/middleware,
+its ORM or `db::query!` raw queries) rather than adding a second framework or database layer, without changing the wire
+format; the conformance suite is the gate either way.
 
 ### Phase 2b: desktop app (Windows first, Linux in CI)
 
@@ -565,8 +578,8 @@ its conventions, and move `docs/api-compatibility.md`'s references from zod to t
 * A visual parity job renders the fixture states for GPUI (headless) and Leptos (Playwright), runs the structural
   and accessibility-tree checks, and uploads diff images as artifacts on failure.
 * The existing pnpm jobs keep running unchanged until Phase 5.
-* GPUI (and the Android backend, if used) is pinned by git revision in `Cargo.toml`; upgrades are their own PRs. No
-  local patches to it (see "Decisions").
+* GPUI (and the Android backend, if used) and Laravel Rust are pinned in `Cargo.toml`; upgrades are their own PRs. No
+  local patches to GPUI (see "Decisions").
 
 ## Open questions
 
