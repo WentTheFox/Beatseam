@@ -4,6 +4,7 @@
 
 pub mod audio;
 pub mod covers;
+pub mod offload;
 pub mod files;
 pub mod offline;
 pub mod roots;

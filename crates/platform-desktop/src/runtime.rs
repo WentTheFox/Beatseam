@@ -5,17 +5,30 @@ use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
+use std::thread::ThreadId;
 
 use beatseam_core::tasks::Runtime;
 
-struct Flag(AtomicBool);
+type Notify = Arc<OnceLock<Box<dyn Fn() + Send + Sync>>>;
+
+struct Flag {
+    woken: AtomicBool,
+    /// The thread that polls. It needs no telling about wakes it causes itself.
+    owner: ThreadId,
+    notify: Notify,
+}
 
 impl Wake for Flag {
     fn wake(self: Arc<Self>) {
-        self.0.store(true, Ordering::SeqCst);
+        self.woken.store(true, Ordering::SeqCst);
+        if std::thread::current().id() != self.owner
+            && let Some(notify) = self.notify.get()
+        {
+            notify();
+        }
     }
 }
 
@@ -31,6 +44,7 @@ pub struct LocalRuntime {
     tasks: RefCell<Vec<Task>>,
     timers: RefCell<Vec<(u64, Waker)>>,
     now_ms: Cell<u64>,
+    notify: Notify,
 }
 
 impl LocalRuntime {
@@ -38,6 +52,12 @@ impl LocalRuntime {
     #[allow(clippy::arc_with_non_send_sync)]
     pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
+    }
+
+    /// Calls `notify` when a task is woken from another thread, so a host blocked waiting for input can poll it.
+    /// Only the first call takes effect.
+    pub fn set_wake_notifier(&self, notify: impl Fn() + Send + Sync + 'static) {
+        let _ = self.notify.set(Box::new(notify));
     }
 
     /// Moves the clock to `now_ms` and wakes the timers that are due.
@@ -74,7 +94,7 @@ impl LocalRuntime {
     }
 
     pub fn has_ready_tasks(&self) -> bool {
-        self.tasks.borrow().iter().any(|t| t.woken.0.load(Ordering::SeqCst))
+        self.tasks.borrow().iter().any(|t| t.woken.woken.load(Ordering::SeqCst))
     }
 
     /// Polls each woken task once. `false` when there was none.
@@ -89,7 +109,7 @@ impl LocalRuntime {
                     if i >= tasks.len() {
                         break;
                     }
-                    if tasks[i].woken.0.swap(false, Ordering::SeqCst) {
+                    if tasks[i].woken.woken.swap(false, Ordering::SeqCst) {
                         let flag = tasks[i].woken.clone();
                         tasks[i].future.take().map(|future| (future, flag))
                     } else {
@@ -126,7 +146,7 @@ impl Runtime for LocalRuntime {
     fn spawn(&self, future: Pin<Box<dyn Future<Output = ()>>>) {
         self.tasks.borrow_mut().push(Task {
             future: Some(future),
-            woken: Arc::new(Flag(AtomicBool::new(true))),
+            woken: Arc::new(Flag { woken: AtomicBool::new(true), owner: std::thread::current().id(), notify: self.notify.clone() }),
             finished: false,
         });
     }

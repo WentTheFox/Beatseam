@@ -113,7 +113,7 @@ impl BeatseamCore {
                         return;
                     }
                 };
-                host.set_audio_event_notifier(Arc::new(move || {
+                host.set_wake_notifier(Arc::new(move || {
                     let _ = waker.send(Command::Wake);
                 }));
                 let _ = booted_tx.send(Ok(()));

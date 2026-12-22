@@ -3,6 +3,8 @@
 
 use std::time::Duration;
 
+use crate::offload::offload;
+
 use beatseam_core::http::{HttpRequest, HttpResponse, HttpTransport, Method, TransportError};
 
 #[derive(Clone)]
@@ -27,55 +29,62 @@ impl UreqTransport {
     }
 }
 
-fn failure(e: impl std::fmt::Display) -> TransportError {
-    TransportError(e.to_string())
+/// Names the server that failed: a certificate or name error alone doesn't say which address it came from.
+fn failure(url: &str) -> impl Fn(ureq::Error) -> TransportError + '_ {
+    let host = url.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
+    move |e| TransportError(format!("{host}: {e}"))
 }
 
 impl HttpTransport for UreqTransport {
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
-        let timeout = request.timeout_ms.map(Duration::from_millis);
-        let mut response = match request.method {
-            Method::Get | Method::Delete => {
-                let mut builder = if request.method == Method::Get {
-                    self.agent.get(&request.url)
-                } else {
-                    self.agent.delete(&request.url)
-                };
-                for (k, v) in &request.headers {
-                    builder = builder.header(k, v);
-                }
-                builder = builder.config().timeout_global(timeout).build();
-                builder.call().map_err(failure)?
-            }
-            Method::Post | Method::Put => {
-                let mut builder = if request.method == Method::Post {
-                    self.agent.post(&request.url)
-                } else {
-                    self.agent.put(&request.url)
-                };
-                for (k, v) in &request.headers {
-                    builder = builder.header(k, v);
-                }
-                builder = builder.config().timeout_global(timeout).build();
-                builder
-                    .send(request.body.unwrap_or_default())
-                    .map_err(failure)?
-            }
-        };
-        let status = response.status();
-        let headers = response
-            .headers()
-            .iter()
-            .filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned())))
-            .collect();
-        let body = response.body_mut().read_to_vec().map_err(failure)?;
-        Ok(HttpResponse {
-            status: status.as_u16(),
-            status_text: status.canonical_reason().unwrap_or_default().to_owned(),
-            headers,
-            body,
-        })
+        let agent = self.agent.clone();
+        offload(move || send_blocking(&agent, request)).await
     }
+}
+
+fn send_blocking(agent: &ureq::Agent, request: HttpRequest) -> Result<HttpResponse, TransportError> {
+    let timeout = request.timeout_ms.map(Duration::from_millis);
+    let mut response = match request.method {
+        Method::Get | Method::Delete => {
+            let mut builder = if request.method == Method::Get {
+                agent.get(&request.url)
+            } else {
+                agent.delete(&request.url)
+            };
+            for (k, v) in &request.headers {
+                builder = builder.header(k, v);
+            }
+            builder = builder.config().timeout_global(timeout).build();
+            builder.call().map_err(failure(&request.url))?
+        }
+        Method::Post | Method::Put => {
+            let mut builder = if request.method == Method::Post {
+                agent.post(&request.url)
+            } else {
+                agent.put(&request.url)
+            };
+            for (k, v) in &request.headers {
+                builder = builder.header(k, v);
+            }
+            builder = builder.config().timeout_global(timeout).build();
+            builder
+                .send(request.body.unwrap_or_default())
+                .map_err(failure(&request.url))?
+        }
+    };
+    let status = response.status();
+    let headers = response
+        .headers()
+        .iter()
+        .filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned())))
+        .collect();
+    let body = response.body_mut().read_to_vec().map_err(failure(&request.url))?;
+    Ok(HttpResponse {
+        status: status.as_u16(),
+        status_text: status.canonical_reason().unwrap_or_default().to_owned(),
+        headers,
+        body,
+    })
 }
 
 #[cfg(test)]

@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use beatseam_core::offline::{BackendError, DownloadError, DownloadRequest, Downloaded, OfflineBackend};
 use sha2::Digest as _;
 
+use crate::offload::offload;
+
 pub struct FsOfflineBackend {
     dir: PathBuf,
     agent: ureq::Agent,
@@ -34,26 +36,29 @@ impl FsOfflineBackend {
     }
 }
 
+fn fetch(agent: &ureq::Agent, url: &str, headers: &[(String, String)]) -> Result<Vec<u8>, DownloadError> {
+    let mut builder = agent.get(url);
+    for (k, v) in headers {
+        builder = builder.header(k, v);
+    }
+    let mut response = builder.call().map_err(|_| DownloadError::Network)?;
+    match response.status().as_u16() {
+        200..=299 => {}
+        401 => return Err(DownloadError::Unauthorized),
+        404 => return Err(DownloadError::NotFound),
+        status => return Err(DownloadError::Other(format!("server answered {status}"))),
+    }
+    // ureq stops reading at 10 MB unless told otherwise, which is less than many lossless tracks.
+    response.body_mut().with_config().limit(u64::MAX).read_to_vec().map_err(|e| DownloadError::Other(e.to_string()))
+}
+
 impl OfflineBackend for FsOfflineBackend {
     async fn download(&self, request: DownloadRequest<'_>) -> Result<Downloaded, DownloadError> {
         if request.signal.is_aborted() {
             return Err(DownloadError::Other("aborted".into()));
         }
-        let mut builder = self.agent.get(&request.url);
-        for (k, v) in &request.headers {
-            builder = builder.header(k, v);
-        }
-        let mut response = builder.call().map_err(|_| DownloadError::Network)?;
-        match response.status().as_u16() {
-            200..=299 => {}
-            401 => return Err(DownloadError::Unauthorized),
-            404 => return Err(DownloadError::NotFound),
-            status => return Err(DownloadError::Other(format!("server answered {status}"))),
-        }
-        let bytes = response
-            .body_mut()
-            .read_to_vec()
-            .map_err(|e| DownloadError::Other(e.to_string()))?;
+        let (agent, url, headers) = (self.agent.clone(), request.url.clone(), request.headers.clone());
+        let bytes = offload(move || fetch(&agent, &url, &headers)).await?;
         if request.signal.is_aborted() {
             return Err(DownloadError::Other("aborted".into()));
         }

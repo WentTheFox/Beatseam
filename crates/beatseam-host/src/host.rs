@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use beatseam_api::client::{DeviceSignInProgress, DeviceSignInResult};
 use beatseam_api::mutations::MutationDto;
@@ -45,15 +45,25 @@ const ONBOARDING_DONE_KEY: &str = "desktop:onboarding_done";
 
 /// Drives `future` to completion on the local runtime against the wall clock (startup only, for the server
 /// and offline-library opens, which read only local storage).
+/// The clock the app runs on: milliseconds since 1970, because it stamps sync times and the playback state other
+/// devices read, and advancing monotonically, because timers hang off it.
+fn clock_ms() -> u64 {
+    static START: std::sync::OnceLock<(Instant, u64)> = std::sync::OnceLock::new();
+    let (started, epoch_ms) = *START.get_or_init(|| {
+        let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        (Instant::now(), since_epoch.as_millis() as u64)
+    });
+    epoch_ms + started.elapsed().as_millis() as u64
+}
+
 fn drive<T: 'static>(runtime: &Arc<LocalRuntime>, future: impl std::future::Future<Output = T> + 'static) -> T {
     let slot = Rc::new(RefCell::new(None));
     let out = slot.clone();
     runtime.spawn(Box::pin(async move {
         *out.borrow_mut() = Some(future.await);
     }));
-    let started = Instant::now();
     loop {
-        runtime.set_now(started.elapsed().as_millis() as u64);
+        runtime.set_now(clock_ms());
         runtime.run_until_stalled();
         if let Some(value) = slot.borrow_mut().take() {
             return value;
@@ -94,7 +104,6 @@ pub struct Host {
     local_files: Arc<StdFileAccess>,
     store: Arc<HostStore>,
     runtime: Arc<LocalRuntime>,
-    started: Instant,
     roots: PersistentRoots,
     server: ServerCell,
     offline: HostOffline,
@@ -313,7 +322,6 @@ impl Host {
             local_files,
             store: store.clone(),
             runtime: runtime.clone(),
-            started: Instant::now(),
             roots,
             server,
             offline,
@@ -362,11 +370,14 @@ impl Host {
             return Some(std::time::Duration::ZERO);
         }
         let at = self.runtime.next_deadline_ms()?;
-        Some(std::time::Duration::from_millis(at.saturating_sub(self.started.elapsed().as_millis() as u64)))
+        Some(std::time::Duration::from_millis(at.saturating_sub(clock_ms())))
     }
 
-    /// Calls `notify` (from the audio thread) when a track or crossfade source finishes.
-    pub fn set_audio_event_notifier(&self, notify: Arc<dyn Fn() + Send + Sync>) {
+    /// Calls `notify` from another thread when the host has something to do before its next timer: a track or
+    /// crossfade source finished, or a server request was answered.
+    pub fn set_wake_notifier(&self, notify: Arc<dyn Fn() + Send + Sync>) {
+        let on_reply = notify.clone();
+        self.runtime.set_wake_notifier(move || on_reply());
         self.engine.core().lock().unwrap_or_else(std::sync::PoisonError::into_inner).set_ended_notifier(notify);
     }
 
@@ -590,7 +601,7 @@ impl UiHost for Host {
     }
 
     fn pump(&mut self) {
-        let now = self.started.elapsed().as_millis() as u64;
+        let now = clock_ms();
         self.runtime.set_now(now);
         self.engine.poll_events();
         self.runtime.run_for(std::time::Duration::from_millis(8));
@@ -654,7 +665,14 @@ impl UiHost for Host {
     }
 
     fn set_server_address(&mut self, address: String) {
-        self.sign_in.borrow_mut().address = address.clone();
+        {
+            let mut input = self.sign_in.borrow_mut();
+            // What went wrong was about the address as it was.
+            if address != input.address {
+                input.error_message = None;
+            }
+            input.address = address.clone();
+        }
         self.server_address = address;
     }
 
@@ -1184,6 +1202,7 @@ impl Host {
         let signal = handle.signal();
         *self.sign_in_abort.borrow_mut() = Some(handle);
         let cell = self.sign_in.clone();
+        let cancelled = signal.clone();
         let app = self.app.clone();
         self.spawn(async move {
             let progress_cell = cell.clone();
@@ -1207,6 +1226,10 @@ impl Host {
                     Some(&signal),
                 )
                 .await;
+            // Cancelled: the form is already reset, or belongs to a newer attempt.
+            if cancelled.is_aborted() {
+                return;
+            }
             {
                 let mut input = cell.borrow_mut();
                 input.pending_code = None;
@@ -1344,3 +1367,12 @@ impl Host {
 
 
 
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_clock_is_calendar_time() {
+        // Some time after 2020, and nowhere near "milliseconds since start".
+        assert!(super::clock_ms() > 1_577_836_800_000);
+    }
+}
