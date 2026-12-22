@@ -594,6 +594,21 @@ shipped inside the `beatseam-server` image. Browser-picked local folders keep us
 (Chromium only, as today). The web UI ships only once the visual parity suite passes for every fixture state and a
 screen reader pass (NVDA or VoiceOver) matches today's app.
 
+**Status: first cut, not at parity, not shipped.** `apps/web-shell/build.sh` builds `apps/web-shell/dist`, which
+`beatseam-server` serves through `BEATSEAM_WEB_DIST` (3.5 MB of wasm, 1.2 MB gzipped). Needs the `wasm-bindgen` CLI
+0.2.130. `beatseam-host` is shared with the native apps; what differs is in its `platform` module. Verified in Firefox
+against a local server: cookie sign-in and the redirect to `/login`, sync, playlists, search, playback, seek,
+auto-advance, artwork, settings, and a phone-sized window. Still to do:
+
+- SQLite-wasm store: the library is held in memory and re-synced on every load. Only settings and the device id survive
+  a reload (`localStorage`), so the last track and position don't.
+- Streaming playback: each track is downloaded whole and decoded with `decodeAudioData` before it starts.
+- Browser-picked local folders, offline downloads, the lyrics sync editor.
+- Media Session (system media keys), keyboard shortcuts, drag and drop.
+- Visual parity suite and screen reader pass (NVDA or VoiceOver); neither has been run.
+- Building it in CI and into the server image.
+- Chromium and Safari are untested.
+
 ### Phase 5: retire TypeScript
 
 Remove `apps/mobile`, `apps/web`, `apps/server`, `packages/ui`, `packages/core` and `packages/api` once each platform

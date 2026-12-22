@@ -1,4 +1,4 @@
-//! Desktop platform services for the GPUI app: the single-threaded local runtime the host executor drives, the
+//! Desktop platform services for the GPUI app: the
 //! `ureq` HTTP transport, persistent granted roots, a file-backed secret store and the cpal output stream.
 #![allow(clippy::type_complexity, clippy::arc_with_non_send_sync, clippy::too_many_arguments)] // see beatseam-core's lib.rs
 
@@ -9,7 +9,6 @@ pub mod offload;
 pub mod files;
 pub mod offline;
 pub mod roots;
-pub mod runtime;
 pub mod secrets;
 pub mod transport;
 
@@ -18,7 +17,7 @@ pub use audio::{CpalOutput, default_output_format};
 pub use files::SharedStdFileAccess;
 pub use offline::FsOfflineBackend;
 pub use roots::PersistentRoots;
-pub use runtime::{LocalRuntime, SharedRuntime};
+pub use beatseam_core::tasks::{LocalRuntime, SharedRuntime};
 pub use secrets::FileSecretStore;
 pub use transport::UreqTransport;
 

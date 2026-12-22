@@ -1,16 +1,15 @@
-//! A single-threaded executor and timer wheel for the desktop host. The clock is a plain number the host advances from
-//! the wall clock on every UI tick; tasks are polled by `run_until_stalled`.
+//! A single-threaded executor and timer wheel. The clock is a plain number the host advances from the wall clock on
+//! every UI tick; tasks are polled by `run_until_stalled`. Used by the hosts behind every UI, the browser included.
 
 use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::pin::Pin;
-use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::ThreadId;
 
-use beatseam_core::tasks::Runtime;
+use super::Runtime;
 
 type Notify = Arc<OnceLock<Box<dyn Fn() + Send + Sync>>>;
 
@@ -19,12 +18,17 @@ struct Flag {
     /// The thread that polls. It needs no telling about wakes it causes itself.
     owner: ThreadId,
     notify: Notify,
+    /// Set while tasks are being polled, when whoever polls will pick the wake up itself.
+    polling: Arc<AtomicBool>,
 }
 
 impl Wake for Flag {
     fn wake(self: Arc<Self>) {
         self.woken.store(true, Ordering::SeqCst);
-        if std::thread::current().id() != self.owner
+        // In the browser there is one thread, and a reply arrives while nothing is polling: without being told, the
+        // host would not look again until its next timer.
+        let idle = cfg!(target_arch = "wasm32") && !self.polling.load(Ordering::SeqCst);
+        if (idle || std::thread::current().id() != self.owner)
             && let Some(notify) = self.notify.get()
         {
             notify();
@@ -45,6 +49,7 @@ pub struct LocalRuntime {
     timers: RefCell<Vec<(u64, Waker)>>,
     now_ms: Cell<u64>,
     notify: Notify,
+    polling: Arc<AtomicBool>,
 }
 
 impl LocalRuntime {
@@ -89,7 +94,7 @@ impl LocalRuntime {
     /// background pass that yields between steps doesn't keep its host from handling input.
     /// [`has_ready_tasks`](Self::has_ready_tasks) says whether it left work behind.
     pub fn run_for(&self, budget: std::time::Duration) {
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         while self.run_pass() && started.elapsed() < budget {}
     }
 
@@ -119,8 +124,10 @@ impl LocalRuntime {
                 if let Some((mut future, flag)) = task {
                     polled = true;
                     let waker = Waker::from(flag);
+                    self.polling.store(true, Ordering::SeqCst);
                     let done =
                         future.as_mut().poll(&mut Context::from_waker(&waker)) == Poll::Ready(());
+                    self.polling.store(false, Ordering::SeqCst);
                     let mut tasks = self.tasks.borrow_mut();
                     if done {
                         tasks[i].finished = true;
@@ -146,7 +153,7 @@ impl Runtime for LocalRuntime {
     fn spawn(&self, future: Pin<Box<dyn Future<Output = ()>>>) {
         self.tasks.borrow_mut().push(Task {
             future: Some(future),
-            woken: Arc::new(Flag { woken: AtomicBool::new(true), owner: std::thread::current().id(), notify: self.notify.clone() }),
+            woken: Arc::new(Flag { woken: AtomicBool::new(true), owner: std::thread::current().id(), notify: self.notify.clone(), polling: self.polling.clone() }),
             finished: false,
         });
     }
@@ -192,9 +199,6 @@ impl Future for Sleep {
     }
 }
 
-#[allow(dead_code)]
-fn _assert_rc_unused(_: Rc<()>) {}
-
 /// A shared handle to the runtime, for APIs that take their runtime by value (`ServerMode`) while the host keeps driving it.
 #[derive(Clone)]
 pub struct SharedRuntime(pub Arc<LocalRuntime>);
@@ -222,7 +226,7 @@ mod tests {
         let runtime = LocalRuntime::new();
         runtime.spawn(Box::pin(async {
             loop {
-                beatseam_core::tasks::yield_now().await;
+                crate::tasks::yield_now().await;
             }
         }));
         runtime.run_for(std::time::Duration::from_millis(1));

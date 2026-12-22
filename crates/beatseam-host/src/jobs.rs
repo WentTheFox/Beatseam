@@ -16,24 +16,22 @@ use beatseam_core::lyrics::{LyricsLoader, MatchLibraryLyricsOptions, match_libra
 use beatseam_core::metadata::{
     ImmediateIdle, MetadataService, MetadataTask, NoHttp, ScanMetadataProgress, scan_library_metadata_queued,
 };
-use beatseam_core::file_access::FileAccess;
 use beatseam_core::offline::{DownloadTarget, LocalMatches, OfflineLibrary, OfflineSource};
 use beatseam_core::playback::PlaylistPlayer;
 use beatseam_core::tasks::{Runtime, TaskQueue};
-use beatseam_native::SqliteLibraryStore;
 use beatseam_server_mode::{
-    DEFAULT_ID_LENGTH, ModeAwareFileAccess, ServerMode, SyncKind, UserPlaylistDeps, random_id,
+    CoverFetch, CoverFetchError, DEFAULT_ID_LENGTH, ModeAwareFileAccess, ServerMode, SyncKind, UserPlaylistDeps, random_id,
 };
 use beatseam_tags::LoftyTagReader;
-use platform_desktop::offline::hash_media;
-use platform_desktop::{ImageCoverResizer, FsOfflineBackend, LocalRuntime, SharedRuntime, SharedStdFileAccess, UreqTransport};
+use beatseam_core::tasks::{LocalRuntime, SharedRuntime};
 
+use crate::platform::{self, CoverResizer, LocalFiles};
 use crate::secrets::HostSecretStore;
 
-pub type HostStore = SqliteLibraryStore;
-pub type HostServer = ServerMode<HostStore, UreqTransport, SharedRuntime, HostSecretStore>;
-pub type HostOffline = OfflineLibrary<FsOfflineBackend, HostStore, DownloadSource, SharedRuntime>;
-pub type HostFiles = ModeAwareFileAccess<SharedStdFileAccess, HostServer, HostOffline>;
+pub type HostStore = platform::Store;
+pub type HostServer = ServerMode<HostStore, platform::Transport, SharedRuntime, HostSecretStore>;
+pub type HostOffline = OfflineLibrary<platform::OfflineBackend, HostStore, DownloadSource, SharedRuntime>;
+pub type HostFiles = ModeAwareFileAccess<LocalFiles, HostServer, HostOffline>;
 pub type HostEngine = MixerEngine<HostFiles>;
 pub type HostPlayer = PlaylistPlayer<HostEngine, LocalRuntime>;
 pub type HostApp = App<HostFiles, HostFiles, HostStore, HostEngine, LocalRuntime, HostJobs>;
@@ -41,6 +39,19 @@ pub type HostApp = App<HostFiles, HostFiles, HostStore, HostEngine, LocalRuntime
 /// The server connection, created at startup (inactive until signed in) and shared by file access, the jobs
 /// and the host's server actions.
 pub type ServerCell = Rc<RefCell<Option<HostServer>>>;
+
+/// The signed-in server's cover endpoint.
+#[derive(Clone)]
+pub struct CoverSource {
+    pub server: ServerCell,
+}
+
+impl CoverFetch for CoverSource {
+    async fn fetch_cover(&self, file_id: &str) -> Option<Result<(Vec<u8>, String), CoverFetchError>> {
+        let api = self.server.borrow().as_ref()?.get_api()?;
+        api.fetch_cover(file_id).await
+    }
+}
 
 /// Where offline downloads fetch from: the signed-in server's stream endpoint, with its auth headers.
 #[derive(Clone)]
@@ -70,7 +81,7 @@ impl HostJobs {
             let changed = matches
                 .refresh(&*store, &local, &server_roots, |file| {
                     let local = local.clone();
-                    async move { hash_media(local.open_media(&file).await?).await }
+                    async move { platform::hash_local(&local, file).await }
                 })
                 .await;
             match changed {
@@ -87,14 +98,14 @@ pub struct HostJobs {
     runtime: Arc<LocalRuntime>,
     coordinator: ScanCoordinator,
     queue: TaskQueue,
-    metadata: Arc<MetadataService<HostFiles, HostStore, LoftyTagReader, NoHttp, ImageCoverResizer>>,
+    metadata: Arc<MetadataService<HostFiles, HostStore, LoftyTagReader, NoHttp, CoverResizer>>,
     loader: Arc<LyricsLoader<HostFiles, HostStore>>,
     server: ServerCell,
     scanning: Rc<RefCell<HashSet<String>>>,
     scanned: Scanned,
     /// Server tracks that are also in the person's own folders, and those folders.
     matches: Arc<LocalMatches>,
-    local_files: SharedStdFileAccess,
+    local_files: LocalFiles,
 }
 
 /// File ids whose tags were (re)read since the host last looked.
@@ -109,11 +120,11 @@ impl HostJobs {
         scanning: Rc<RefCell<HashSet<String>>>,
         scanned: Scanned,
         matches: Arc<LocalMatches>,
-        local_files: SharedStdFileAccess,
+        local_files: LocalFiles,
     ) -> Self {
         // The queue's clock must be `Send + Sync`; the local runtime is single-threaded, so use a wall clock
         // (the queue only needs monotonic milliseconds for its own bookkeeping).
-        let queue_started = std::time::Instant::now();
+        let queue_started = web_time::Instant::now();
         let queue = TaskQueue::new(move || queue_started.elapsed().as_millis() as u64);
         let coordinator = ScanCoordinator::new(queue.clone());
         let metadata = Arc::new(MetadataService::with_parts(
@@ -121,9 +132,9 @@ impl HostJobs {
             store.clone(),
             Arc::new(LoftyTagReader),
             Arc::new(NoHttp),
-            Arc::new(ImageCoverResizer),
+            Arc::new(CoverResizer),
         ));
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         let loader = Arc::new(LyricsLoader::new(files.clone(), store.clone(), move || {
             started.elapsed().as_millis() as u64
         }));
@@ -221,6 +232,12 @@ impl LibraryJobs for HostJobs {
             return None;
         }
         let outcome = mode.sync().await;
+        // The sync brought tags and lyrics marks the app has not read from the store yet.
+        if outcome.changed
+            && let Ok(tracks) = self.store.list_all_tracks().await
+        {
+            self.scanned.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(tracks.into_iter().map(|t| t.file_id));
+        }
         self.match_local_files(&mode);
         match outcome.kind {
             SyncKind::Snapshot | SyncKind::Delta => Some(outcome.changed),
@@ -247,7 +264,7 @@ impl LibraryJobs for HostJobs {
 
     async fn user_playlist_create(&self, name: &str, file_ids: &[String]) -> Result<PlaylistRecord, String> {
         let mode = self.server.borrow().clone().ok_or("not signed in")?;
-        let new_id = || random_id(&mut platform_desktop::random_bytes, DEFAULT_ID_LENGTH);
+        let new_id = || random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH);
         let deps = UserPlaylistDeps {
             store: &*self.store,
             queue: mode.mutations(),
@@ -259,7 +276,7 @@ impl LibraryJobs for HostJobs {
 
     async fn user_playlist_add(&self, id: &str, file_ids: &[String], at_start: bool) -> Result<PlaylistRecord, String> {
         let mode = self.server.borrow().clone().ok_or("not signed in")?;
-        let new_id = || random_id(&mut platform_desktop::random_bytes, DEFAULT_ID_LENGTH);
+        let new_id = || random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH);
         let deps = UserPlaylistDeps {
             store: &*self.store,
             queue: mode.mutations(),
@@ -271,7 +288,7 @@ impl LibraryJobs for HostJobs {
 
     async fn user_playlist_remove(&self, id: &str, file_ids: &[String]) -> Result<PlaylistRecord, String> {
         let mode = self.server.borrow().clone().ok_or("not signed in")?;
-        let new_id = || random_id(&mut platform_desktop::random_bytes, DEFAULT_ID_LENGTH);
+        let new_id = || random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH);
         let deps = UserPlaylistDeps {
             store: &*self.store,
             queue: mode.mutations(),
@@ -283,7 +300,7 @@ impl LibraryJobs for HostJobs {
 
     async fn user_playlist_set(&self, id: &str, file_ids: &[String]) -> Result<PlaylistRecord, String> {
         let mode = self.server.borrow().clone().ok_or("not signed in")?;
-        let new_id = || random_id(&mut platform_desktop::random_bytes, DEFAULT_ID_LENGTH);
+        let new_id = || random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH);
         let deps = UserPlaylistDeps {
             store: &*self.store,
             queue: mode.mutations(),
@@ -295,7 +312,7 @@ impl LibraryJobs for HostJobs {
 
     async fn user_playlist_rename(&self, id: &str, name: &str) -> Result<PlaylistRecord, String> {
         let mode = self.server.borrow().clone().ok_or("not signed in")?;
-        let new_id = || random_id(&mut platform_desktop::random_bytes, DEFAULT_ID_LENGTH);
+        let new_id = || random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH);
         let deps = UserPlaylistDeps {
             store: &*self.store,
             queue: mode.mutations(),
@@ -307,7 +324,7 @@ impl LibraryJobs for HostJobs {
 
     async fn user_playlist_delete(&self, id: &str) -> Result<(), String> {
         let mode = self.server.borrow().clone().ok_or("not signed in")?;
-        let new_id = || random_id(&mut platform_desktop::random_bytes, DEFAULT_ID_LENGTH);
+        let new_id = || random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH);
         let deps = UserPlaylistDeps {
             store: &*self.store,
             queue: mode.mutations(),

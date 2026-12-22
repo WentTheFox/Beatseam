@@ -1,9 +1,8 @@
 //! Where the server device token is kept. A platform supplies a [`SecretBackend`]: a file in the per-user data
 //! directory on desktop, the Android Keystore through the Kotlin side on Android.
 
-use std::path::PathBuf;
-
 use beatseam_server_mode::SecretStore;
+#[cfg(not(target_arch = "wasm32"))]
 use platform_desktop::FileSecretStore;
 
 pub trait SecretBackend {
@@ -13,14 +12,17 @@ pub trait SecretBackend {
 }
 
 /// [`platform_desktop::FileSecretStore`] as a backend.
+#[cfg(not(target_arch = "wasm32"))]
 pub struct FileSecrets(FileSecretStore);
 
+#[cfg(not(target_arch = "wasm32"))]
 impl FileSecrets {
-    pub fn new(file: PathBuf) -> Self {
+    pub fn new(file: std::path::PathBuf) -> Self {
         Self(FileSecretStore::new(file))
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl SecretBackend for FileSecrets {
     fn get(&self) -> Option<String> {
         beatseam_core::http::block_on(self.0.get())

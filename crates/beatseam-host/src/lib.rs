@@ -6,7 +6,10 @@
 
 mod host;
 mod jobs;
+mod platform;
 mod secrets;
 
-pub use host::{CoverArtMapper, Host, HostConfig};
-pub use secrets::{FileSecrets, SecretBackend};
+pub use host::{CoverArtMapper, Host, HostConfig, SIGNED_OUT};
+#[cfg(not(target_arch = "wasm32"))]
+pub use secrets::FileSecrets;
+pub use secrets::SecretBackend;

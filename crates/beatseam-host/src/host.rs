@@ -6,7 +6,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use beatseam_api::client::{DeviceSignInProgress, DeviceSignInResult};
 use beatseam_api::mutations::MutationDto;
@@ -23,23 +22,20 @@ use beatseam_core::lyrics::{LyricsLoader, format_lrc};
 use beatseam_core::metadata::track_to_file_ref;
 use beatseam_core::offline::{LocalMatches, OfflineLibrary};
 use beatseam_core::playback::{PlaylistOptions, PlaylistPlayer, PlaylistPlayerOptions, ResolveTrack, TrackPlayerStatus};
-use beatseam_core::tasks::{AbortHandle, Runtime};
-use beatseam_native::{SqliteLibraryStore, StdFileAccess};
+use beatseam_core::tasks::{AbortHandle, LocalRuntime, Runtime, SharedRuntime};
 use beatseam_server_mode::{
-    DEFAULT_ID_LENGTH, ModeAwareFileAccess, ServerMode, ServerModeDeps, random_id,
+    DEFAULT_ID_LENGTH, ModeAwareFileAccess, ServerCovers, ServerMode, ServerModeDeps, random_id,
 };
 use beatseam_tags::LoftyTagReader;
 use beatseam_viewmodel::{
     Action, AppExtras, AppOptions, AppViewModel, LyricsSyncInput, OnboardingInput, ServerSignInInput, SignInPhase,
     SyncInputModality, TrackDetails, UiHost, ViewportTier, build_app,
 };
-use platform_desktop::{
-    CpalOutput, FsOfflineBackend, LocalRuntime, PersistentRoots, SharedRuntime, SharedStdFileAccess,
-    UreqTransport, default_output_format,
-};
+use web_time::{Instant, SystemTime, UNIX_EPOCH};
 
+use crate::platform::{self, AudioDevice, Folders, Store as PlatformStore};
 use crate::secrets::{HostSecretStore, SecretBackend};
-use crate::jobs::{Scanned, HostApp, HostJobs, HostOffline, HostPlayer, HostServer, HostStore, DownloadSource, ServerCell};
+use crate::jobs::{CoverSource, DownloadSource, HostApp, HostJobs, HostOffline, HostPlayer, HostServer, HostStore, Scanned, ServerCell};
 
 const ONBOARDING_DONE_KEY: &str = "desktop:onboarding_done";
 
@@ -56,6 +52,10 @@ fn clock_ms() -> u64 {
     epoch_ms + started.elapsed().as_millis() as u64
 }
 
+/// What [`Host::boot_web`] fails with when nobody is signed in.
+pub const SIGNED_OUT: &str = "signed-out";
+
+#[cfg(not(target_arch = "wasm32"))]
 fn drive<T: 'static>(runtime: &Arc<LocalRuntime>, future: impl std::future::Future<Output = T> + 'static) -> T {
     let slot = Rc::new(RefCell::new(None));
     let out = slot.clone();
@@ -98,13 +98,14 @@ pub struct Host {
     app: HostApp,
     player: HostPlayer,
     engine: Rc<MixerEngine<crate::jobs::HostFiles>>,
-    _audio: Option<CpalOutput>,
+    /// Kept for as long as the host: dropping it stops the sound.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    audio: AudioDevice,
     _ticker: PlaybackTicker<MixerEngine<crate::jobs::HostFiles>, LocalRuntime>,
     files: Arc<crate::jobs::HostFiles>,
-    local_files: Arc<StdFileAccess>,
     store: Arc<HostStore>,
     runtime: Arc<LocalRuntime>,
-    roots: PersistentRoots,
+    folders: Folders,
     server: ServerCell,
     offline: HostOffline,
     matches: Arc<LocalMatches>,
@@ -127,6 +128,10 @@ pub struct Host {
     details_fill_started: bool,
     last_details_ms: u64,
     lyrics_requested: HashSet<String>,
+    covers: Rc<ServerCovers<CoverSource>>,
+    /// The tracks of the last view model that had no art: what is on screen is what gets fetched.
+    covers_wanted: RefCell<Vec<String>>,
+    covers_requested: HashSet<String>,
     scanning: Rc<RefCell<HashSet<String>>>,
     remote: Rc<RefCell<Vec<beatseam_server_mode::RemotePlayback>>>,
     last_remote_ms: u64,
@@ -138,57 +143,67 @@ pub struct Host {
 }
 
 impl Host {
+    /// Opens everything and starts restoring, blocking until it is ready to be drawn.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn boot(config: HostConfig) -> Result<Self, String> {
-        let HostConfig { data_dir, device_name, secrets, input_modality, cover_art } = config;
-        std::fs::create_dir_all(&data_dir).map_err(|e| format!("{}: {e}", data_dir.display()))?;
-        let store = Arc::new(SqliteLibraryStore::open(&data_dir.join("beatseam.db")).map_err(|e| e.to_string())?);
         let runtime = LocalRuntime::new();
+        drive(&runtime.clone(), Self::boot_on(runtime, config))
+    }
 
-        let local_files = Arc::new(StdFileAccess::new());
-        let roots = PersistentRoots::load(&data_dir.join("roots.json"));
-        roots.apply(&local_files);
+    /// [`boot`](Self::boot) where nothing may block: the browser.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn boot_web(config: HostConfig) -> Result<Self, String> {
+        Self::boot_on(LocalRuntime::new(), config).await
+    }
+
+    async fn boot_on(runtime: Arc<LocalRuntime>, config: HostConfig) -> Result<Self, String> {
+        let HostConfig { data_dir, device_name, secrets, input_modality, cover_art } = config;
+        let store: Arc<PlatformStore> = Arc::new(platform::open_store(&data_dir)?);
+        runtime.set_now(clock_ms());
+        let folders = Folders::open(&data_dir);
 
         let server: ServerCell = Rc::new(RefCell::new(None));
-        let mode: HostServer = drive(
-            &runtime,
-            ServerMode::open(ServerModeDeps {
+        let covers = Rc::new({
+            let (source, active) = (server.clone(), server.clone());
+            ServerCovers::new(CoverSource { server: source }, move || active.borrow().as_ref().is_some_and(|m| m.is_active()))
+        });
+        let mode: HostServer = ServerMode::open(ServerModeDeps {
                 store: store.clone(),
-                transport: UreqTransport::new(),
+                transport: platform::transport(),
                 runtime: SharedRuntime(runtime.clone()),
                 secret_store: HostSecretStore(secrets),
                 device_name: Box::new(move || device_name.clone()),
-                new_id: Box::new(|| random_id(&mut platform_desktop::random_bytes, DEFAULT_ID_LENGTH)),
-                same_origin: false,
-            }),
-        )
-        .map_err(|e| e.to_string())?;
+                new_id: Box::new(|| random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH)),
+                same_origin: platform::SAME_ORIGIN,
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        // The browser's session cookie is the sign-in; without one the page sends the person to sign in.
+        if platform::SAME_ORIGIN && !mode.connect_same_origin().await.map_err(|e| e.to_string())? {
+            return Err(SIGNED_OUT.to_owned());
+        }
         *server.borrow_mut() = Some(mode.clone());
 
-        let offline: HostOffline = drive(
-            &runtime,
-            OfflineLibrary::open(
-                FsOfflineBackend::new(data_dir.join("offline")),
-                store.clone(),
-                DownloadSource { server: server.clone() },
-                SharedRuntime(runtime.clone()),
-                beatseam_core::offline::OfflineOptions::default(),
-            ),
+        let offline: HostOffline = OfflineLibrary::open(
+            platform::offline_backend(&data_dir),
+            store.clone(),
+            DownloadSource { server: server.clone() },
+            SharedRuntime(runtime.clone()),
+            beatseam_core::offline::OfflineOptions::default(),
         )
+        .await
         .map_err(|e| e.to_string())?;
 
         let matches = Arc::new(LocalMatches::default());
-        drive(&runtime, {
-            let (matches, store) = (matches.clone(), store.clone());
-            async move { matches.load(&*store).await }
-        });
-        let files = Arc::new(ModeAwareFileAccess::new(SharedStdFileAccess(local_files.clone()), mode.clone(), offline.clone()).with_local_matches(matches.clone()));
+        matches.load(&*store).await;
+        let files = Arc::new(ModeAwareFileAccess::new(folders.files(), mode.clone(), offline.clone()).with_local_matches(matches.clone()));
         let scanning = Rc::new(RefCell::new(HashSet::new()));
         let scanned = Scanned::default();
-        let jobs = Rc::new(HostJobs::new(files.clone(), store.clone(), runtime.clone(), server.clone(), scanning.clone(), scanned.clone(), matches.clone(), SharedStdFileAccess(local_files.clone())));
+        let jobs = Rc::new(HostJobs::new(files.clone(), store.clone(), runtime.clone(), server.clone(), scanning.clone(), scanned.clone(), matches.clone(), folders.files()));
         let loader = jobs.loader();
 
-        let (rate, _channels) = default_output_format().unwrap_or((48_000, 2));
-        let engine = Rc::new(MixerEngine::new(files.clone(), rate));
+        let (engine, mut audio) = platform::new_engine(files.clone())?;
+        let engine = Rc::new(engine);
         let player_errors: Rc<RefCell<Vec<String>>> = Rc::default();
         let resolve: ResolveTrack = {
             let store = store.clone();
@@ -260,7 +275,7 @@ impl Host {
                     if let Some(mode) = mode {
                         mode.mutations()
                             .enqueue(MutationDto::SettingSet {
-                                op_id: random_id(&mut platform_desktop::random_bytes, DEFAULT_ID_LENGTH),
+                                op_id: random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH),
                                 key,
                                 value,
                             })
@@ -296,18 +311,10 @@ impl Host {
                 background: None,
             })
         };
-        let audio = match CpalOutput::start(engine.core()) {
-            Ok(audio) => Some(audio),
-            Err(e) => {
-                eprintln!("audio output unavailable: {e}");
-                None
-            }
-        };
+        audio.start(&engine);
 
         let onboarding_store = store.clone();
-        let onboarding_dismissed = drive(&runtime, async move {
-            onboarding_store.get_setting(ONBOARDING_DONE_KEY).await.ok().flatten().is_some()
-        });
+        let onboarding_dismissed = onboarding_store.get_setting(ONBOARDING_DONE_KEY).await.ok().flatten().is_some();
 
         let host = Self {
             input_modality,
@@ -318,13 +325,12 @@ impl Host {
             app: app.clone(),
             player,
             engine,
-            _audio: audio,
+            audio,
             _ticker: ticker,
             files,
-            local_files,
             store: store.clone(),
             runtime: runtime.clone(),
-            roots,
+            folders,
             server,
             offline,
             matches,
@@ -332,7 +338,7 @@ impl Host {
             viewport_width: 1100.0,
             search: String::new(),
             server_address: String::new(),
-            sign_in: Rc::new(RefCell::new(ServerSignInInput::default())),
+            sign_in: Rc::new(RefCell::new(ServerSignInInput { uses_browser_session: platform::SAME_ORIGIN, ..Default::default() })),
             sign_in_abort: Rc::new(RefCell::new(None)),
             onboarding_dismissed,
             notifications_open: false,
@@ -345,6 +351,9 @@ impl Host {
             details_fill_started: false,
             last_details_ms: 0,
             lyrics_requested: HashSet::new(),
+            covers,
+            covers_wanted: RefCell::default(),
+            covers_requested: HashSet::new(),
             scanning,
             remote: Rc::new(RefCell::new(Vec::new())),
             last_remote_ms: 0,
@@ -365,6 +374,12 @@ impl Host {
         }));
 
         Ok(host)
+    }
+
+    /// The browser's audio output and the mixer it is to play; the page starts it.
+    #[cfg(target_arch = "wasm32")]
+    pub fn web_audio(&self) -> (platform_web::WebAudio, Arc<std::sync::Mutex<beatseam_audio::MixerCore>>) {
+        (self.audio.audio.clone(), self.engine.core())
     }
 
     /// How long until a timer needs the host pumped again. `None` when only an outside event can change anything.
@@ -435,7 +450,8 @@ impl Host {
         if self.server.borrow().as_ref().is_some_and(|m| m.is_active()) {
             return false;
         }
-        self.roots.is_empty()
+        // The web app is only ever used signed in.
+        !platform::SAME_ORIGIN && self.folders.is_empty()
     }
 
     fn mode(&self) -> Option<HostServer> {
@@ -471,6 +487,22 @@ impl Host {
                 }
                 if i % 8 == 7 {
                     beatseam_core::tasks::yield_now().await;
+                }
+            }
+        });
+    }
+
+    /// Server art is fetched only once a track is shown, one at a time.
+    fn fetch_wanted_covers(&mut self) {
+        let wanted: Vec<String> = self.covers_wanted.take().into_iter().filter(|id| self.covers_requested.insert(id.clone())).collect();
+        if wanted.is_empty() {
+            return;
+        }
+        let (covers, store, details, cover_art) = (self.covers.clone(), self.store.clone(), self.details.clone(), self.cover_art.clone());
+        self.spawn(async move {
+            for id in wanted {
+                if let Ok(Some(uri)) = covers.get_cover_art(&*store, &id).await {
+                    details.borrow_mut().entry(id).or_default().cover_art_uri = Some(cover_art(uri));
                 }
             }
         });
@@ -601,6 +633,15 @@ impl UiHost for Host {
                     || row.subtitle.as_deref().is_some_and(|s| s.to_lowercase().contains(&query))
             });
         }
+        {
+            let mut wanted = self.covers_wanted.borrow_mut();
+            wanted.clear();
+            let has_art = |id: &str| self.details.borrow().get(id).is_some_and(|d| d.cover_art_uri.is_some());
+            wanted.extend([live.current_file_id.clone(), self.player.get_next_file_id()].into_iter().flatten().filter(|id| !has_art(id)));
+            if let Some(playlist) = &model.playlist {
+                wanted.extend(playlist.track_list.rows.iter().filter(|r| r.art_uri.is_none()).map(|r| r.file_id.clone()));
+            }
+        }
         model
     }
 
@@ -636,6 +677,7 @@ impl UiHost for Host {
             self.spawn_fill_details(Some(now_ids));
         }
         self.ensure_current_lyrics();
+        self.fetch_wanted_covers();
 
         let drained = self.pending_sync_open.as_ref().and_then(|slot| slot.borrow_mut().take());
         if let Some((track, input, tags)) = drained {
@@ -694,7 +736,7 @@ impl UiHost for Host {
 
     fn add_folder_path(&mut self, path: PathBuf) {
         self.is_adding_folder = true;
-        match self.roots.add(&self.local_files, &path, RootKind::Library) {
+        match self.folders.add(&path, RootKind::Library) {
             Ok(_) => {
                 let app = self.app.clone();
                 self.spawn(async move {
@@ -707,7 +749,7 @@ impl UiHost for Host {
     }
 
     fn add_lyrics_folder_path(&mut self, path: PathBuf) {
-        match self.roots.add(&self.local_files, &path, RootKind::Lyrics) {
+        match self.folders.add(&path, RootKind::Lyrics) {
             Ok(root) => {
                 let store = self.store.clone();
                 let app = self.app.clone();
@@ -869,7 +911,7 @@ impl UiHost for Host {
                 });
             }
             Action::RemoveRoot { root_id } => {
-                self.roots.remove(&root_id);
+                self.folders.remove(&root_id);
                 let files = self.files.clone();
                 let app = self.app.clone();
                 self.spawn(async move {
@@ -1035,6 +1077,10 @@ impl UiHost for Host {
                 self.spawn(async move {
                     app.sync_server_library().await;
                 });
+            }
+            // In the browser the account, and signing out of it, live on the server's own pages.
+            Action::SignOutServer | Action::ManageAccount if platform::SAME_ORIGIN => {
+                self.pending_open_url = Some("/account".to_owned());
             }
             Action::SignOutServer => {
                 let app = self.app.clone();
@@ -1342,7 +1388,7 @@ impl Host {
         let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         let clean = PathBuf::from(canonical.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
         let mut best: Option<(String, String)> = None;
-        for (id, root) in self.roots.entries() {
+        for (id, root) in self.folders.entries() {
             let root_clean = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
             let root_clean = PathBuf::from(root_clean.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
             if let Ok(relative) = clean.strip_prefix(&root_clean) {
@@ -1358,7 +1404,7 @@ impl Host {
     fn relative_to_roots(&self, path: &Path) -> Option<(PathBuf, String)> {
         let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         let clean = PathBuf::from(canonical.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
-        for (_id, root) in self.roots.entries() {
+        for (_id, root) in self.folders.entries() {
             let root_clean = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
             let root_clean = PathBuf::from(root_clean.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
             if let Ok(relative) = clean.strip_prefix(&root_clean) {

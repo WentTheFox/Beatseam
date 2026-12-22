@@ -150,7 +150,7 @@ where
         // The lyrics loader only uses its clock for its scan-cache TTL, so a plain wall clock is enough here - and it
         // keeps `App` usable with single-threaded runtimes (the CLI's), whose `now_ms` can't be captured in the
         // `Send + Sync` closure the loader requires.
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         let lyrics = LyricsLoader::new(config.background_file_access.clone(), config.library_store.clone(), move || started.elapsed().as_millis() as u64);
         // Mirror the player's coarse state into the store - only when it actually changed, so the ~5 Hz position ticks never touch it.
         let store = config.store.clone();

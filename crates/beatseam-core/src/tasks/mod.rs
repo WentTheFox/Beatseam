@@ -3,6 +3,7 @@
 
 mod abort;
 mod gate;
+mod local;
 mod queue;
 mod runtime;
 mod yield_now;
@@ -12,6 +13,7 @@ pub mod test_executor;
 
 pub use abort::{AbortHandle, AbortSignal, Aborted, abortable};
 pub use gate::Gate;
+pub use local::{LocalRuntime, SharedRuntime};
 pub use runtime::Runtime;
 pub use yield_now::yield_now;
 pub use queue::{PassRegistrar, Subscription, TaskContext, TaskInfo, TaskOptions, TaskPriority, TaskProgress, TaskQueue, TaskState};

@@ -1,5 +1,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use beatseam_core::audio::DecodedAudio;
@@ -24,16 +26,25 @@ fn locked(core: &Mutex<MixerCore>) -> std::sync::MutexGuard<'_, MixerCore> {
 /// and automates. Ended callbacks are not `Send`, so the engine keeps them on the app thread: the render side only records which
 /// sources finished, and the app thread runs their callbacks when it calls [`poll_events`](Self::poll_events) (the playback ticker's
 /// tick is a natural place).
+/// A platform's own decoder, used instead of symphonia: the browser's, which decodes off the page's thread.
+pub type Decoder = Box<dyn Fn(Vec<u8>) -> Pin<Box<dyn Future<Output = Result<DecodedAudio, String>>>>>;
+
 pub struct MixerEngine<F> {
     core: Arc<Mutex<MixerCore>>,
     files: Arc<F>,
+    decoder: Option<Decoder>,
     callbacks: RefCell<HashMap<u64, OnEnded>>,
 }
 
 impl<F: FileAccess> MixerEngine<F> {
     /// `output_rate` is the sample rate the output device runs at.
     pub fn new(files: Arc<F>, output_rate: u32) -> Self {
-        Self { core: Arc::new(Mutex::new(MixerCore::new(output_rate))), files, callbacks: RefCell::new(HashMap::new()) }
+        Self { core: Arc::new(Mutex::new(MixerCore::new(output_rate))), files, decoder: None, callbacks: RefCell::new(HashMap::new()) }
+    }
+
+    pub fn with_decoder(mut self, decoder: Decoder) -> Self {
+        self.decoder = Some(decoder);
+        self
     }
 
     /// The shared mixer, for a host that renders from its own thread.
@@ -117,7 +128,11 @@ impl<F: FileAccess> AudioEngine for MixerEngine<F> {
     async fn decode_file(&self, file: &FileRef) -> Result<Arc<DecodedAudio>, DecodeError> {
         let bytes = self.files.read_file_bytes(file, CallOptions::default()).await.map_err(|e| DecodeError(e.to_string()))?;
         let extension = file.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
-        decode_audio(bytes, extension.as_deref()).map(Arc::new).map_err(DecodeError)
+        let decoded = match &self.decoder {
+            Some(decoder) => decoder(bytes).await,
+            None => decode_audio(bytes, extension.as_deref()),
+        };
+        decoded.map(Arc::new).map_err(DecodeError)
     }
 
     async fn open_file(&self, file: &FileRef) -> Result<Arc<DecodedAudio>, DecodeError> {
@@ -155,9 +170,7 @@ impl<F: FileAccess> AudioEngine for MixerEngine<F> {
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
-    use std::future::Future;
     use std::io::Cursor;
-    use std::pin::Pin;
     use std::rc::Rc;
 
     use beatseam_core::file_access::{DirectoryEntry, FileAccessError, GrantedRoot, RootKind};
