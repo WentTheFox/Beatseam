@@ -21,7 +21,7 @@ use beatseam_core::library_scan::{find_playlist_candidate_tracks, write_playlist
 use beatseam_core::library_store::{LibraryStore, LoopMode, TrackRecord};
 use beatseam_core::lyrics::{LyricsLoader, format_lrc};
 use beatseam_core::metadata::track_to_file_ref;
-use beatseam_core::offline::OfflineLibrary;
+use beatseam_core::offline::{LocalMatches, OfflineLibrary};
 use beatseam_core::playback::{PlaylistOptions, PlaylistPlayer, PlaylistPlayerOptions, ResolveTrack, TrackPlayerStatus};
 use beatseam_core::tasks::{AbortHandle, Runtime};
 use beatseam_native::{SqliteLibraryStore, StdFileAccess};
@@ -107,6 +107,7 @@ pub struct Host {
     roots: PersistentRoots,
     server: ServerCell,
     offline: HostOffline,
+    matches: Arc<LocalMatches>,
     loader: Arc<LyricsLoader<crate::jobs::HostFiles, HostStore>>,
 
     viewport_width: f32,
@@ -175,14 +176,15 @@ impl Host {
         )
         .map_err(|e| e.to_string())?;
 
-        let files = Arc::new(ModeAwareFileAccess::new(
-            SharedStdFileAccess(local_files.clone()),
-            mode.clone(),
-            offline.clone(),
-        ));
+        let matches = Arc::new(LocalMatches::default());
+        drive(&runtime, {
+            let (matches, store) = (matches.clone(), store.clone());
+            async move { matches.load(&*store).await }
+        });
+        let files = Arc::new(ModeAwareFileAccess::new(SharedStdFileAccess(local_files.clone()), mode.clone(), offline.clone()).with_local_matches(matches.clone()));
         let scanning = Rc::new(RefCell::new(HashSet::new()));
         let scanned = Scanned::default();
-        let jobs = Rc::new(HostJobs::new(files.clone(), store.clone(), runtime.clone(), server.clone(), scanning.clone(), scanned.clone()));
+        let jobs = Rc::new(HostJobs::new(files.clone(), store.clone(), runtime.clone(), server.clone(), scanning.clone(), scanned.clone(), matches.clone(), SharedStdFileAccess(local_files.clone())));
         let loader = jobs.loader();
 
         let (rate, _channels) = default_output_format().unwrap_or((48_000, 2));
@@ -325,6 +327,7 @@ impl Host {
             roots,
             server,
             offline,
+            matches,
             loader,
             viewport_width: 1100.0,
             search: String::new(),
@@ -444,6 +447,7 @@ impl Host {
         let store = self.store.clone();
         let details = self.details.clone();
         let offline = self.offline.clone();
+        let matches = self.matches.clone();
         let cover_art = self.cover_art.clone();
         self.spawn(async move {
             let ids = match ids {
@@ -463,7 +467,7 @@ impl Host {
                     entry.metadata = metadata.or_else(|| entry.metadata.take());
                     entry.cover_art_uri = cover.or_else(|| entry.cover_art_uri.take());
                     entry.has_lyrics = entry.has_lyrics || has_lyrics;
-                    entry.offline_available = offline.is_available(id);
+                    entry.offline_available = offline.is_available(id) || matches.contains(id);
                 }
                 if i % 8 == 7 {
                     beatseam_core::tasks::yield_now().await;
@@ -552,7 +556,7 @@ impl UiHost for Host {
         let live = self.player.get_state();
         let mut tracks = std::mem::take(&mut *self.details.borrow_mut());
         for (id, details) in tracks.iter_mut() {
-            details.offline_available = self.offline.is_available(id);
+            details.offline_available = self.offline.is_available(id) || self.matches.contains(id);
         }
         let extras = AppExtras {
             now_ms: self.runtime.now_ms() as f64,

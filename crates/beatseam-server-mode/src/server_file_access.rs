@@ -1,5 +1,8 @@
 use std::future::Future;
 
+use std::sync::Arc;
+
+use beatseam_core::offline::LocalMatches;
 use beatseam_core::audio::MediaBytes;
 use beatseam_core::file_access::{CallOptions, DirectoryEntry, FileAccess, FileAccessError, FileRef, GrantedRoot, LyricsAnswer, RootKind};
 use beatseam_core::offline::{BackendError, OfflineBackend, OfflineLibrary, OfflineRuntime, OfflineSource};
@@ -124,11 +127,18 @@ impl<V: ServerLink, O: OfflineAccess> FileAccess for ServerFileAccess<V, O> {
 pub struct ModeAwareFileAccess<L, V, O> {
     local: L,
     server: ServerFileAccess<V, O>,
+    matches: Arc<LocalMatches>,
 }
 
 impl<L, V, O> ModeAwareFileAccess<L, V, O> {
     pub fn new(local: L, link: V, offline: O) -> Self {
-        Self { local, server: ServerFileAccess { link, offline } }
+        Self { local, server: ServerFileAccess { link, offline }, matches: Arc::default() }
+    }
+
+    /// Server tracks listed in `matches` are read from the local file instead.
+    pub fn with_local_matches(mut self, matches: Arc<LocalMatches>) -> Self {
+        self.matches = matches;
+        self
     }
 }
 
@@ -156,11 +166,29 @@ impl<L: FileAccess, V: ServerLink, O: OfflineAccess> FileAccess for ModeAwareFil
     }
 
     async fn open_media(&self, file: &FileRef) -> Option<Box<dyn MediaBytes>> {
-        if self.active() { self.server.open_media(file).await } else { self.local.open_media(file).await }
+        if !self.active() {
+            return self.local.open_media(file).await;
+        }
+        if let Some(copy) = self.matches.get(&file.id)
+            && let Some(media) = self.local.open_media(&copy).await
+            && media.byte_len() == Some(copy.size_bytes)
+        {
+            return Some(media);
+        }
+        self.server.open_media(file).await
     }
 
     async fn read_file_bytes(&self, file: &FileRef, opts: CallOptions) -> Result<Vec<u8>, FileAccessError> {
-        if self.active() { self.server.read_file_bytes(file, opts).await } else { self.local.read_file_bytes(file, opts).await }
+        if !self.active() {
+            return self.local.read_file_bytes(file, opts).await;
+        }
+        if let Some(copy) = self.matches.get(&file.id)
+            && let Ok(bytes) = self.local.read_file_bytes(&copy, opts).await
+            && bytes.len() as u64 == copy.size_bytes
+        {
+            return Ok(bytes);
+        }
+        self.server.read_file_bytes(file, opts).await
     }
 
     async fn read_file_text(&self, file: &FileRef, opts: CallOptions) -> Result<String, FileAccessError> {
@@ -247,6 +275,25 @@ mod tests {
 
     fn bytes(fa: &impl FileAccess) -> Vec<u8> {
         block_on(fa.read_file_bytes(&file(), CallOptions::default())).unwrap()
+    }
+
+    #[test]
+    fn a_matching_local_file_is_read_instead_of_the_server() {
+        block_on(async {
+            use beatseam_core::library_store::{LibraryStore, MemoryLibraryStore, TrackRecord};
+            use beatseam_core::metadata::TrackMetadata;
+
+            let store = MemoryLibraryStore::new();
+            store.upsert_track(TrackRecord { file_id: "s:a".into(), root_id: "server".into(), relative_path: "a.mp3".into(), size_bytes: 5, last_modified_ms: 0.0, missing: false }).await.unwrap();
+            store.put_metadata(TrackMetadata { file_id: "s:a".into(), title: None, artists: Vec::new(), album: None, duration_seconds: None, size_bytes: 5, last_modified_ms: 0.0, parser_version: 1, content_hash: Some("local".into()) }).await.unwrap();
+            let folder = || MemoryFileAccess::new([("music/a.mp3", "local")]).with_roots([GrantedRoot { id: "root".into(), display_name: "music".into(), kind: RootKind::Library, removable: true }]);
+            let matches = Arc::new(LocalMatches::default());
+            matches.refresh(&store, &folder(), &["server".to_owned()], |_| async { Some("local".to_owned()) }).await.unwrap();
+
+            let access = ModeAwareFileAccess::new(folder(), Link { active: Rc::new(Cell::new(true)), streamed: Rc::default() }, NoOffline).with_local_matches(matches);
+            let file = FileRef { id: "s:a".into(), name: "a.mp3".into(), relative_path: "a.mp3".into(), size_bytes: 5, last_modified_ms: 0.0 };
+            assert_eq!(access.read_file_bytes(&file, CallOptions::default()).await.unwrap(), b"local");
+        });
     }
 
     #[test]

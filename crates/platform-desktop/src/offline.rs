@@ -101,3 +101,13 @@ impl OfflineBackend for FsOfflineBackend {
         Ok(out)
     }
 }
+
+/// The SHA-256 (hex) of everything `source` holds, read on a thread of its own.
+pub async fn hash_media(mut source: Box<dyn beatseam_core::audio::MediaBytes>) -> Option<String> {
+    crate::offload::offload(move || {
+        let mut hasher = sha2::Sha256::new();
+        std::io::copy(&mut source, &mut hasher).ok()?;
+        Some(format!("{:x}", hasher.finalize()))
+    })
+    .await
+}

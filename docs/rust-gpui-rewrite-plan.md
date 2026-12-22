@@ -583,6 +583,8 @@ Playback streams: a track starts after the first two seconds are decoded, read o
 while it plays. A seek past what has arrived starts a second request there, and the first stops when it reaches it
 (MP3 positions are guessed from the byte offset until then). Not yet: with "Keep played tracks" on the whole file is
 still fetched first.
+In server mode, a file in the person's own folders that is byte for byte a server track (SHA-256) is played from
+there and marked as downloaded. Folders can only be added while signed out.
 
 ### Phase 4: web
 

@@ -16,7 +16,8 @@ use beatseam_core::lyrics::{LyricsLoader, MatchLibraryLyricsOptions, match_libra
 use beatseam_core::metadata::{
     ImmediateIdle, MetadataService, MetadataTask, NoHttp, ScanMetadataProgress, scan_library_metadata_queued,
 };
-use beatseam_core::offline::{DownloadTarget, OfflineLibrary, OfflineSource};
+use beatseam_core::file_access::FileAccess;
+use beatseam_core::offline::{DownloadTarget, LocalMatches, OfflineLibrary, OfflineSource};
 use beatseam_core::playback::PlaylistPlayer;
 use beatseam_core::tasks::{Runtime, TaskQueue};
 use beatseam_native::SqliteLibraryStore;
@@ -24,6 +25,7 @@ use beatseam_server_mode::{
     DEFAULT_ID_LENGTH, ModeAwareFileAccess, ServerMode, SyncKind, UserPlaylistDeps, random_id,
 };
 use beatseam_tags::LoftyTagReader;
+use platform_desktop::offline::hash_media;
 use platform_desktop::{ImageCoverResizer, FsOfflineBackend, LocalRuntime, SharedRuntime, SharedStdFileAccess, UreqTransport};
 
 use crate::secrets::HostSecretStore;
@@ -58,6 +60,27 @@ impl OfflineSource for DownloadSource {
     }
 }
 
+impl HostJobs {
+    /// In the background: it walks the local folders and may hash many files. Rows update as it reports through
+    /// `scanned`. Also worth doing when the server can't be reached, as the cached library is what gets matched.
+    fn match_local_files(&self, mode: &HostServer) {
+        let server_roots: Vec<String> = mode.roots().into_iter().map(|r| r.id).collect();
+        let (matches, store, local, scanned) = (self.matches.clone(), self.store.clone(), self.local_files.clone(), self.scanned.clone());
+        self.runtime.spawn(Box::pin(async move {
+            let changed = matches
+                .refresh(&*store, &local, &server_roots, |file| {
+                    let local = local.clone();
+                    async move { hash_media(local.open_media(&file).await?).await }
+                })
+                .await;
+            match changed {
+                Ok(changed) => scanned.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(changed),
+                Err(e) => eprintln!("matching local files failed: {e}"),
+            }
+        }));
+    }
+}
+
 pub struct HostJobs {
     files: Arc<HostFiles>,
     store: Arc<HostStore>,
@@ -69,6 +92,9 @@ pub struct HostJobs {
     server: ServerCell,
     scanning: Rc<RefCell<HashSet<String>>>,
     scanned: Scanned,
+    /// Server tracks that are also in the person's own folders, and those folders.
+    matches: Arc<LocalMatches>,
+    local_files: SharedStdFileAccess,
 }
 
 /// File ids whose tags were (re)read since the host last looked.
@@ -82,6 +108,8 @@ impl HostJobs {
         server: ServerCell,
         scanning: Rc<RefCell<HashSet<String>>>,
         scanned: Scanned,
+        matches: Arc<LocalMatches>,
+        local_files: SharedStdFileAccess,
     ) -> Self {
         // The queue's clock must be `Send + Sync`; the local runtime is single-threaded, so use a wall clock
         // (the queue only needs monotonic milliseconds for its own bookkeeping).
@@ -99,7 +127,7 @@ impl HostJobs {
         let loader = Arc::new(LyricsLoader::new(files.clone(), store.clone(), move || {
             started.elapsed().as_millis() as u64
         }));
-        Self { files, store, runtime, coordinator, queue, metadata, loader, server, scanning, scanned }
+        Self { files, store, runtime, coordinator, queue, metadata, loader, server, scanning, scanned, matches, local_files }
     }
 
     pub fn loader(&self) -> Arc<LyricsLoader<HostFiles, HostStore>> {
@@ -193,6 +221,7 @@ impl LibraryJobs for HostJobs {
             return None;
         }
         let outcome = mode.sync().await;
+        self.match_local_files(&mode);
         match outcome.kind {
             SyncKind::Snapshot | SyncKind::Delta => Some(outcome.changed),
             _ => Some(false),
