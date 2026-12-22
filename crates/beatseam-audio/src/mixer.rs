@@ -112,15 +112,22 @@ pub struct MixerCore {
     next_id: u64,
     /// Voices that finished (played to the end, reached a scheduled stop, or were stopped), oldest first, until taken.
     ended: Vec<u64>,
+    on_ended: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl MixerCore {
     pub fn new(sample_rate: u32) -> Self {
-        Self { sample_rate, frames_rendered: 0, voices: Vec::new(), next_id: 0, ended: Vec::new() }
+        Self { sample_rate, frames_rendered: 0, voices: Vec::new(), next_id: 0, ended: Vec::new(), on_ended: None }
     }
 
     pub fn sample_rate(&self) -> u32 {
         self.sample_rate
+    }
+
+    /// Called from the render thread whenever voices finish, so a host that sleeps between events knows to take them.
+    /// It must not block or call back into the mixer.
+    pub fn set_ended_notifier(&mut self, notify: Arc<dyn Fn() + Send + Sync>) {
+        self.on_ended = Some(notify);
     }
 
     /// The engine clock, in seconds: the audio rendered so far.
@@ -237,6 +244,7 @@ impl MixerCore {
         self.frames_rendered += (out.len() / channels) as u64;
         let now = self.frames_rendered;
         let ended = &mut self.ended;
+        let before = ended.len();
         self.voices.retain(|voice| {
             let finished = voice.start_frame.is_some() && (voice.position >= voice.length() || voice.stop_frame.is_some_and(|s| now >= s));
             if finished {
@@ -244,6 +252,9 @@ impl MixerCore {
             }
             !finished
         });
+        if self.ended.len() > before && let Some(notify) = &self.on_ended {
+            notify();
+        }
     }
 }
 
@@ -365,6 +376,25 @@ mod tests {
         assert_eq!(core.take_ended(), [id]);
         assert!(core.take_ended().is_empty());
         assert_eq!(core.active_voices(), 0);
+    }
+
+    #[test]
+    fn finishing_voices_notifies_the_host_once_per_batch() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut core = MixerCore::new(100);
+        let seen = calls.clone();
+        core.set_ended_notifier(Arc::new(move || {
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }));
+        for _ in 0..2 {
+            let id = core.add_voice(audio(100, 1.0, 1.0, 10));
+            core.schedule_start(id, 0.0, 0.0).unwrap();
+        }
+        render(&mut core, 5);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+        render(&mut core, 20);
+        render(&mut core, 20);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]

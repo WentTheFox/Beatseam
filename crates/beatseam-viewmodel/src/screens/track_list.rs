@@ -67,6 +67,7 @@ pub struct TrackListOptions<'a> {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct TrackRowModel {
     pub file_id: String,
     pub title: String,
@@ -135,6 +136,7 @@ pub fn build_track_row(track: &TrackRecord, details: Option<&TrackDetails>, opts
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct TrackListModel {
     pub rows: Vec<TrackRowModel>,
     pub search_placeholder: &'static str,

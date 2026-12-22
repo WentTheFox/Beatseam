@@ -28,6 +28,13 @@ pub struct PlaylistContext {
 }
 
 impl PlaylistContext {
+    /// What the playlist holds, in its own order. `tracks` is only the lookup table: after a startup restore it is
+    /// the whole root, in no particular order.
+    pub fn ordered_tracks(&self) -> Vec<TrackRecord> {
+        let by_id: HashMap<&str, &TrackRecord> = self.tracks.iter().map(|t| (t.file_id.as_str(), t)).collect();
+        self.playlist.track_file_ids.iter().filter_map(|id| by_id.get(id.as_str()).map(|t| (*t).clone())).collect()
+    }
+
     /// The tracks as the map screens look tracks up in.
     pub fn tracks_by_id(&self) -> HashMap<String, TrackRecord> {
         self.tracks.iter().map(|t| (t.file_id.clone(), t.clone())).collect()

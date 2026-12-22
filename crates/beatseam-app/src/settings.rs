@@ -19,6 +19,7 @@ pub const MIN_CROSSFADE_SECONDS: f64 = 1.0;
 pub const MAX_CROSSFADE_SECONDS: f64 = 20.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum ThemeMode {
     #[default]
     Light,

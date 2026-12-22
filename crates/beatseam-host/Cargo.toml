@@ -1,0 +1,18 @@
+[package]
+name = "beatseam-host"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "The native app host shared by every non-web UI: the real app state behind the view models (GPUI desktop, Compose on Android)."
+
+[dependencies]
+# Despite the name, everything in it is std + cpal + ureq and runs on Android too.
+platform-desktop = { path = "../platform-desktop" }
+beatseam-app = { path = "../beatseam-app" }
+beatseam-core = { path = "../beatseam-core" }
+beatseam-viewmodel = { path = "../beatseam-viewmodel" }
+beatseam-native = { path = "../beatseam-native" }
+beatseam-audio = { path = "../beatseam-audio" }
+beatseam-server-mode = { path = "../beatseam-server-mode" }
+beatseam-api = { path = "../beatseam-api" }
+beatseam-tags = { path = "../beatseam-tags" }

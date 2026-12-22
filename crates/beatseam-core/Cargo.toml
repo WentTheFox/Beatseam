@@ -6,10 +6,13 @@ publish = false
 description = "Platform-independent Beatseam logic: no UI toolkit, no platform crates, no async runtime."
 
 [dependencies]
+uniffi = { version = "0.32", optional = true }
 futures-util = { version = "0.3", default-features = false, features = ["alloc", "async-await-macro"] }
 serde_json = "1"
 
 
 [features]
+# Exports the view-model-facing types to the Compose app (crates/beatseam-ffi).
+uniffi = ["dep:uniffi"]
 # Exposes the deterministic single-threaded test executor to other crates' tests.
 test-support = []

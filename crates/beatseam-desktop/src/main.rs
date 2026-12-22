@@ -4,15 +4,14 @@
 //! `platform_desktop::data_dir`; `BEATSEAM_DATA_DIR` overrides it).
 #![allow(clippy::type_complexity, clippy::arc_with_non_send_sync, clippy::too_many_arguments)] // see beatseam-core's lib.rs
 
-mod host;
-mod jobs;
-
 use std::borrow::Cow;
 
 use gpui::{App, Bounds, KeyBinding, WindowBounds, WindowOptions, px, size};
 use gpui_platform::application;
 
+use beatseam_host::{FileSecrets, Host, HostConfig};
 use beatseam_ui::BeatseamAppView;
+use beatseam_viewmodel::SyncInputModality;
 use beatseam_ui::slider::bind_slider_keys;
 use beatseam_ui::text_input::{Backspace, Copy, Cut, Delete, End, Home, Left, Paste, Right, SelectAll, SelectLeft, SelectRight, ShowCharacterPalette};
 
@@ -36,7 +35,14 @@ fn bind_text_input_keys(cx: &mut App) {
 
 fn main() {
     let data_dir = platform_desktop::data_dir();
-    let host = match host::DesktopHost::boot(data_dir) {
+    let config = HostConfig {
+        secrets: Box::new(FileSecrets::new(data_dir.join("secret.token"))),
+        device_name: "Beatseam Desktop".to_owned(),
+        input_modality: SyncInputModality::Keyboard,
+        cover_art: std::sync::Arc::new(|uri| uri),
+        data_dir,
+    };
+    let host = match Host::boot(config) {
         Ok(host) => host,
         Err(e) => {
             eprintln!("beatseam-desktop: failed to start: {e}");

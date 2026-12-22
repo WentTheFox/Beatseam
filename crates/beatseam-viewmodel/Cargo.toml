@@ -6,9 +6,14 @@ publish = false
 description = "Per-screen view models, actions and design tokens shared by every Beatseam UI (no UI toolkit)."
 
 [dependencies]
+uniffi = { version = "0.32", optional = true }
 beatseam-core = { path = "../beatseam-core" }
 beatseam-app = { path = "../beatseam-app" }
 beatseam-server-mode = { path = "../beatseam-server-mode" }
 
 [dev-dependencies]
 beatseam-core = { path = "../beatseam-core", features = ["test-support"] }
+
+[features]
+# Exports the view-model-facing types to the Compose app (crates/beatseam-ffi).
+uniffi = ["dep:uniffi", "beatseam-core/uniffi", "beatseam-app/uniffi"]

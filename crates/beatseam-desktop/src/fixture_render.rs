@@ -53,7 +53,7 @@ fn main() {
     use std::borrow::Cow;
     use std::sync::Arc;
 
-    use gpui::{AppContext as _, HeadlessAppContext, px, size};
+    use gpui::{HeadlessAppContext, PlatformTextSystem as _, px, size};
     use gpui_wgpu::CosmicTextSystem;
 
     let out_dir = std::env::args().nth(1).unwrap_or_else(|| "fixture-out".into());

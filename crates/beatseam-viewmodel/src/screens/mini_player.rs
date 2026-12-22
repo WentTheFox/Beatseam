@@ -8,6 +8,7 @@ use crate::screens::app::AppExtras;
 use crate::screens::now_playing::{derive_playback_display, volume_icon};
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct MiniPlayerModel {
     pub title: String,
     pub artist: Option<String>,

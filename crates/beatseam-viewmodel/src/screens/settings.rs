@@ -11,6 +11,7 @@ use crate::screens::app::AppExtras;
 use crate::tokens;
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct SettingsChoice {
     pub id: String,
     pub label: String,
@@ -19,6 +20,7 @@ pub struct SettingsChoice {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct AccentSwatchModel {
     pub id: &'static str,
     pub hex: &'static str,
@@ -27,6 +29,7 @@ pub struct AccentSwatchModel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct SettingsToggle {
     pub label: &'static str,
     pub value: bool,
@@ -34,6 +37,7 @@ pub struct SettingsToggle {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct SettingsNavRow {
     pub label: &'static str,
     pub value: Option<String>,
@@ -41,6 +45,7 @@ pub struct SettingsNavRow {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct SettingsLinkRow {
     pub label: &'static str,
     pub value: &'static str,
@@ -48,6 +53,7 @@ pub struct SettingsLinkRow {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ResetConfirmModel {
     pub title: &'static str,
     pub message: &'static str,
@@ -56,6 +62,7 @@ pub struct ResetConfirmModel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct SettingsModel {
     pub title: &'static str,
     pub back: Control,

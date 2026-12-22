@@ -3,6 +3,7 @@
 use beatseam_app::{RESTORING_STEPS, RestoreState, RestoringStep};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum StepVisualState {
     Done,
     Current,
@@ -10,6 +11,7 @@ pub enum StepVisualState {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct RestoringStepModel {
     pub step: RestoringStep,
     pub label: &'static str,
@@ -17,6 +19,7 @@ pub struct RestoringStepModel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct RestoringModel {
     pub app_title: &'static str,
     pub steps: Vec<RestoringStepModel>,

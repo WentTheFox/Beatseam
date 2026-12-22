@@ -19,6 +19,7 @@ pub const EDGE_TAP_STREAK_WINDOW_MS: u64 = 700;
 pub const EDGE_FAST_SEEK_INTERVAL_MS: u64 = 200;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum SyncInputModality {
     #[default]
     Touch,
@@ -26,6 +27,7 @@ pub enum SyncInputModality {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct LegendItem {
     pub key: &'static str,
     pub icon: Icon,
@@ -51,6 +53,7 @@ pub fn legend_for(modality: SyncInputModality) -> Vec<LegendItem> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct EdgeSeekPreview {
     /// -1 backward, +1 forward.
     pub direction: i8,
@@ -72,6 +75,7 @@ pub struct LyricsSyncInput {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct EdgeZoneModel {
     pub direction: i8,
     pub accessibility_label: &'static str,
@@ -83,6 +87,7 @@ pub struct EdgeZoneModel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct LyricsSyncModel {
     pub cursor: usize,
     pub entry_count: usize,
@@ -99,7 +104,8 @@ pub struct LyricsSyncModel {
     pub all_lines_synced_label: &'static str,
     pub edge_backward: EdgeZoneModel,
     pub edge_forward: EdgeZoneModel,
-    pub reveal_labels: [&'static str; 4],
+    /// Down, up, left, right.
+    pub reveal_labels: Vec<&'static str>,
     pub position_label: String,
     pub duration_label: String,
     pub back: Control,
@@ -152,7 +158,7 @@ pub fn build_lyrics_sync(input: &LyricsSyncInput) -> LyricsSyncModel {
         all_lines_synced_label: "All lines synced",
         edge_backward: edge_zone(-1, "Seek backward", Icon::Rewind),
         edge_forward: edge_zone(1, "Seek forward", Icon::FastForward),
-        reveal_labels: ["Break", "Back", "Skip", "Skip"],
+        reveal_labels: vec!["Break", "Back", "Skip", "Skip"],
         position_label: format_seconds(input.position_seconds),
         duration_label: format_seconds(input.duration_seconds),
         back: Control::icon(Icon::Undo, "Back", Action::SyncBack).enabled(!input.saving && cursor > 0),

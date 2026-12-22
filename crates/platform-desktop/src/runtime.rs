@@ -20,8 +20,10 @@ impl Wake for Flag {
 }
 
 struct Task {
-    future: Pin<Box<dyn Future<Output = ()>>>,
+    /// `None` once it has finished (or while it is being polled).
+    future: Option<Pin<Box<dyn Future<Output = ()>>>>,
     woken: Arc<Flag>,
+    finished: bool,
 }
 
 #[derive(Default)]
@@ -56,6 +58,28 @@ impl LocalRuntime {
     /// Polls every woken task until none is runnable.
     pub fn run_until_stalled(&self) {
         for _ in 0..100_000 {
+            if !self.run_pass() {
+                return;
+            }
+        }
+        panic!("a task is spinning");
+    }
+
+    /// Like [`run_until_stalled`](Self::run_until_stalled), but gives up once `budget` has passed, so a long
+    /// background pass that yields between steps doesn't keep its host from handling input.
+    /// [`has_ready_tasks`](Self::has_ready_tasks) says whether it left work behind.
+    pub fn run_for(&self, budget: std::time::Duration) {
+        let started = std::time::Instant::now();
+        while self.run_pass() && started.elapsed() < budget {}
+    }
+
+    pub fn has_ready_tasks(&self) -> bool {
+        self.tasks.borrow().iter().any(|t| t.woken.0.load(Ordering::SeqCst))
+    }
+
+    /// Polls each woken task once. `false` when there was none.
+    fn run_pass(&self) -> bool {
+        {
             let mut polled = false;
             // Futures may spawn more tasks while polled, so each one is taken out of the list for its poll.
             let mut i = 0;
@@ -66,13 +90,8 @@ impl LocalRuntime {
                         break;
                     }
                     if tasks[i].woken.0.swap(false, Ordering::SeqCst) {
-                        Some((
-                            std::mem::replace(
-                                &mut tasks[i].future,
-                                Box::pin(std::future::pending()),
-                            ),
-                            tasks[i].woken.clone(),
-                        ))
+                        let flag = tasks[i].woken.clone();
+                        tasks[i].future.take().map(|future| (future, flag))
                     } else {
                         None
                     }
@@ -83,34 +102,32 @@ impl LocalRuntime {
                     let done =
                         future.as_mut().poll(&mut Context::from_waker(&waker)) == Poll::Ready(());
                     let mut tasks = self.tasks.borrow_mut();
-                    if !done {
-                        tasks[i].future = future;
+                    if done {
+                        tasks[i].finished = true;
+                    } else {
+                        tasks[i].future = Some(future);
                     }
                 }
                 i += 1;
             }
-            self.tasks
-                .borrow_mut()
-                .retain(|t| t.woken.0.load(Ordering::SeqCst) || !is_finished(t));
-            if !polled {
-                return;
-            }
+            self.tasks.borrow_mut().retain(|t| !t.finished);
+            polled
         }
-        panic!("a task is spinning");
     }
-}
 
-/// Finished tasks are left with the `pending` placeholder and an unset flag; a task still waiting on a timer or I/O keeps its real future.
-/// There is no cheap way to tell the two apart, so finished tasks are only reclaimed when the list grows large.
-fn is_finished(_task: &Task) -> bool {
-    false
+    /// When the earliest sleeping task is due, on the clock [`set_now`](Self::set_now) moves. `None` when nothing
+    /// is waiting for time to pass, so a host thread can block until something else happens.
+    pub fn next_deadline_ms(&self) -> Option<u64> {
+        self.timers.borrow().iter().map(|(at, _)| *at).min()
+    }
 }
 
 impl Runtime for LocalRuntime {
     fn spawn(&self, future: Pin<Box<dyn Future<Output = ()>>>) {
         self.tasks.borrow_mut().push(Task {
-            future,
+            future: Some(future),
             woken: Arc::new(Flag(AtomicBool::new(true))),
+            finished: false,
         });
     }
 
@@ -176,3 +193,37 @@ impl Runtime for SharedRuntime {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_budgeted_run_returns_with_a_yielding_task_still_ready() {
+        let runtime = LocalRuntime::new();
+        runtime.spawn(Box::pin(async {
+            loop {
+                beatseam_core::tasks::yield_now().await;
+            }
+        }));
+        runtime.run_for(std::time::Duration::from_millis(1));
+        assert!(runtime.has_ready_tasks());
+    }
+
+    #[test]
+    fn finished_tasks_are_dropped_and_the_next_timer_is_reported() {
+        let runtime = LocalRuntime::new();
+        assert_eq!(runtime.next_deadline_ms(), None);
+        let slow = runtime.sleep(500);
+        let quick = runtime.sleep(200);
+        runtime.spawn(Box::pin(slow));
+        runtime.spawn(Box::pin(quick));
+        runtime.run_until_stalled();
+        assert_eq!(runtime.next_deadline_ms(), Some(200));
+        runtime.set_now(200);
+        runtime.run_until_stalled();
+        assert_eq!((runtime.next_deadline_ms(), runtime.tasks.borrow().len()), (Some(500), 1));
+        runtime.set_now(500);
+        runtime.run_until_stalled();
+        assert_eq!((runtime.next_deadline_ms(), runtime.tasks.borrow().len()), (None, 0));
+    }
+}

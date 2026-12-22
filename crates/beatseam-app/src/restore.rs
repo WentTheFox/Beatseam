@@ -3,6 +3,7 @@
 /// The fixed, ordered phases the restoring screen shows - defined once so the wording/order can't drift between apps. Deliberately
 /// coarse (one row per phase, not per root/lyrics scope scanned within it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum RestoringStep {
     ListingFolders,
     ScanningLibrary,

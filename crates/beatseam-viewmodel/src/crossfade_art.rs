@@ -86,6 +86,7 @@ pub fn disc_angle_deg(progress: f32) -> f32 {
 
 /// Everything a renderer needs for one visual `CrossfadeArt`.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct CrossfadeArtModel {
     pub size: f32,
     pub current_art_uri: Option<String>,
@@ -108,7 +109,7 @@ pub struct CrossfadeArtModel {
     pub crossfading: bool,
     pub label_diameter_fraction: f32,
     pub hole_diameter_fraction: f32,
-    pub groove_ring_diameters: [f32; GROOVE_RING_COUNT],
+    pub groove_ring_diameters: Vec<f32>,
     pub tonearm_lift: f32,
 }
 
@@ -137,7 +138,7 @@ impl CrossfadeArtModel {
             crossfading,
             label_diameter_fraction: LABEL_DIAMETER_FRACTION,
             hole_diameter_fraction: HOLE_DIAMETER_FRACTION,
-            groove_ring_diameters: std::array::from_fn(groove_ring_diameter_fraction),
+            groove_ring_diameters: (0..GROOVE_RING_COUNT).map(groove_ring_diameter_fraction).collect(),
             tonearm_lift: TONEARM_LIFT,
         }
     }

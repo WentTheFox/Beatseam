@@ -1,11 +1,11 @@
-//! The desktop app's [`LibraryJobs`]: the background passes a library refresh starts (root scans through the
+//! The app host's [`LibraryJobs`]: the background passes a library refresh starts (root scans through the
 //! scan coordinator, the idle-chunked metadata and lyrics-match passes, server check-ins, the Unplaylisted
 //! walk and server-mode user playlists), all driven on the host's local executor.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use beatseam_app::{App, LibraryJobs, LyricsMatchCallbacks};
 use beatseam_audio::MixerEngine;
@@ -14,7 +14,7 @@ use beatseam_core::library_scan::prune_orphaned_root_data;
 use beatseam_core::library_store::{LibraryStore, PlaylistRecord, TrackRecord};
 use beatseam_core::lyrics::{LyricsLoader, MatchLibraryLyricsOptions, match_library_lyrics};
 use beatseam_core::metadata::{
-    ImmediateIdle, MetadataService, MetadataTask, scan_library_metadata_queued,
+    ImmediateIdle, MetadataService, MetadataTask, NoHttp, ScanMetadataProgress, scan_library_metadata_queued,
 };
 use beatseam_core::offline::{DownloadTarget, OfflineLibrary, OfflineSource};
 use beatseam_core::playback::PlaylistPlayer;
@@ -24,19 +24,21 @@ use beatseam_server_mode::{
     DEFAULT_ID_LENGTH, ModeAwareFileAccess, ServerMode, SyncKind, UserPlaylistDeps, random_id,
 };
 use beatseam_tags::LoftyTagReader;
-use platform_desktop::{FileSecretStore, FsOfflineBackend, LocalRuntime, SharedRuntime, SharedStdFileAccess, UreqTransport};
+use platform_desktop::{ImageCoverResizer, FsOfflineBackend, LocalRuntime, SharedRuntime, SharedStdFileAccess, UreqTransport};
 
-pub type DesktopStore = SqliteLibraryStore;
-pub type DesktopServer = ServerMode<DesktopStore, UreqTransport, SharedRuntime, FileSecretStore>;
-pub type DesktopOffline = OfflineLibrary<FsOfflineBackend, DesktopStore, DownloadSource, SharedRuntime>;
-pub type DesktopFiles = ModeAwareFileAccess<SharedStdFileAccess, DesktopServer, DesktopOffline>;
-pub type DesktopEngine = MixerEngine<DesktopFiles>;
-pub type DesktopPlayer = PlaylistPlayer<DesktopEngine, LocalRuntime>;
-pub type DesktopApp = App<DesktopFiles, DesktopFiles, DesktopStore, DesktopEngine, LocalRuntime, DesktopJobs>;
+use crate::secrets::HostSecretStore;
+
+pub type HostStore = SqliteLibraryStore;
+pub type HostServer = ServerMode<HostStore, UreqTransport, SharedRuntime, HostSecretStore>;
+pub type HostOffline = OfflineLibrary<FsOfflineBackend, HostStore, DownloadSource, SharedRuntime>;
+pub type HostFiles = ModeAwareFileAccess<SharedStdFileAccess, HostServer, HostOffline>;
+pub type HostEngine = MixerEngine<HostFiles>;
+pub type HostPlayer = PlaylistPlayer<HostEngine, LocalRuntime>;
+pub type HostApp = App<HostFiles, HostFiles, HostStore, HostEngine, LocalRuntime, HostJobs>;
 
 /// The server connection, created at startup (inactive until signed in) and shared by file access, the jobs
 /// and the host's server actions.
-pub type ServerCell = Rc<RefCell<Option<DesktopServer>>>;
+pub type ServerCell = Rc<RefCell<Option<HostServer>>>;
 
 /// Where offline downloads fetch from: the signed-in server's stream endpoint, with its auth headers.
 #[derive(Clone)]
@@ -56,40 +58,51 @@ impl OfflineSource for DownloadSource {
     }
 }
 
-pub struct DesktopJobs {
-    files: Arc<DesktopFiles>,
-    store: Arc<DesktopStore>,
+pub struct HostJobs {
+    files: Arc<HostFiles>,
+    store: Arc<HostStore>,
     runtime: Arc<LocalRuntime>,
     coordinator: ScanCoordinator,
     queue: TaskQueue,
-    metadata: Arc<MetadataService<DesktopFiles, DesktopStore, LoftyTagReader>>,
-    loader: Arc<LyricsLoader<DesktopFiles, DesktopStore>>,
+    metadata: Arc<MetadataService<HostFiles, HostStore, LoftyTagReader, NoHttp, ImageCoverResizer>>,
+    loader: Arc<LyricsLoader<HostFiles, HostStore>>,
     server: ServerCell,
     scanning: Rc<RefCell<HashSet<String>>>,
+    scanned: Scanned,
 }
 
-impl DesktopJobs {
+/// File ids whose tags were (re)read since the host last looked.
+pub type Scanned = Arc<Mutex<Vec<String>>>;
+
+impl HostJobs {
     pub fn new(
-        files: Arc<DesktopFiles>,
-        store: Arc<DesktopStore>,
+        files: Arc<HostFiles>,
+        store: Arc<HostStore>,
         runtime: Arc<LocalRuntime>,
         server: ServerCell,
         scanning: Rc<RefCell<HashSet<String>>>,
+        scanned: Scanned,
     ) -> Self {
         // The queue's clock must be `Send + Sync`; the local runtime is single-threaded, so use a wall clock
         // (the queue only needs monotonic milliseconds for its own bookkeeping).
         let queue_started = std::time::Instant::now();
         let queue = TaskQueue::new(move || queue_started.elapsed().as_millis() as u64);
         let coordinator = ScanCoordinator::new(queue.clone());
-        let metadata = Arc::new(MetadataService::new(files.clone(), store.clone(), Arc::new(LoftyTagReader)));
+        let metadata = Arc::new(MetadataService::with_parts(
+            files.clone(),
+            store.clone(),
+            Arc::new(LoftyTagReader),
+            Arc::new(NoHttp),
+            Arc::new(ImageCoverResizer),
+        ));
         let started = std::time::Instant::now();
         let loader = Arc::new(LyricsLoader::new(files.clone(), store.clone(), move || {
             started.elapsed().as_millis() as u64
         }));
-        Self { files, store, runtime, coordinator, queue, metadata, loader, server, scanning }
+        Self { files, store, runtime, coordinator, queue, metadata, loader, server, scanning, scanned }
     }
 
-    pub fn loader(&self) -> Arc<LyricsLoader<DesktopFiles, DesktopStore>> {
+    pub fn loader(&self) -> Arc<LyricsLoader<HostFiles, HostStore>> {
         self.loader.clone()
     }
 
@@ -102,7 +115,7 @@ impl DesktopJobs {
     }
 }
 
-impl LibraryJobs for DesktopJobs {
+impl LibraryJobs for HostJobs {
     async fn scan_root(
         &self,
         root_id: &str,
@@ -153,6 +166,12 @@ impl LibraryJobs for DesktopJobs {
     fn scan_metadata(&self, tracks: Vec<TrackRecord>, _priority_file_ids: Rc<dyn Fn() -> Vec<String>>) {
         let queue = self.queue.clone();
         let metadata = self.metadata.clone();
+        let scanned = self.scanned.clone();
+        let on_progress = Arc::new(Mutex::new(move |progress: ScanMetadataProgress| {
+            if !progress.skipped {
+                scanned.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(progress.track.file_id);
+            }
+        }));
         self.spawn(async move {
             let _ = scan_library_metadata_queued(
                 &queue,
@@ -162,7 +181,7 @@ impl LibraryJobs for DesktopJobs {
                 tracks,
                 false,
                 None,
-                None,
+                Some(on_progress),
             )
             .await;
         });

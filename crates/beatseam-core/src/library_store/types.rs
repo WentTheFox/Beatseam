@@ -46,6 +46,7 @@ pub struct AnalysisResult {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum LoopMode {
     #[default]
     Off,

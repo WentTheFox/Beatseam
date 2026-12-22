@@ -61,6 +61,7 @@ pub struct AppOptions {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum ScreenModel {
     Restoring,
     Onboarding,
@@ -69,6 +70,7 @@ pub enum ScreenModel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct LyricsMenuModel {
     pub label: &'static str,
     pub icon: Icon,
@@ -76,6 +78,7 @@ pub struct LyricsMenuModel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct HeaderModel {
     pub settings: Control,
     pub lyrics_menu: Option<LyricsMenuModel>,
@@ -83,6 +86,7 @@ pub struct HeaderModel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct AppViewModel {
     pub tier: ViewportTier,
     pub layout: PaneLayout,

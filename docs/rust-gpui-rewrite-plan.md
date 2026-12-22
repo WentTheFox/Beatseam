@@ -572,6 +572,14 @@ application id suffix, as the debug build does today) until parity, then switch 
 the test phone: backgrounded playback, media notification, Discord, offline downloads, lyrics sync gestures,
 and a full TalkBack pass.
 
+**Status: first cut, not at parity.** `apps/android` (Compose) runs on the test phone over `beatseam-ffi`. There is
+no separate `platform-android` crate: the host shared with the desktop app is now `beatseam-host`, `platform-desktop`
+(std, cpal, ureq) works on Android as it is, and what is Android-only is Kotlin behind UniFFI callbacks. Verified
+live: folder setup and library scan, playback, pause/resume, track change while in the background, restore after a
+restart. Still to do: the Discord binder, app update, Compose screenshot tests, a TalkBack pass, live checks of the
+media notification's buttons, lyrics and the sync gestures, sign-in and offline downloads against a server, and the
+release pipeline. Memory: whole tracks are decoded to PCM, so it runs to several hundred MB while playing.
+
 ### Phase 4: web
 
 `platform-web`, `beatseam-web-ui` (Leptos) and `apps/web-shell`. Depends on Phase 2a: the

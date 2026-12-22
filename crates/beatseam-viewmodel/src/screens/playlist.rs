@@ -9,6 +9,7 @@ use crate::screens::app::AppExtras;
 use crate::screens::track_list::{TrackListModel, TrackListOptions, build_track_list};
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct PlaylistScreenModel {
     pub root_id: String,
     pub playlist_id: String,
@@ -59,7 +60,8 @@ pub fn build_playlist_screen(
         allow_reorder: !is_virtual,
         allow_add_to_playlist: is_unplaylisted,
     };
-    let track_list = build_track_list(&context.tracks, &extras.tracks, &opts, !is_virtual && !is_own, is_own);
+    let ordered = context.ordered_tracks();
+    let track_list = build_track_list(&ordered, &extras.tracks, &opts, !is_virtual && !is_own, is_own);
 
     let toolbar_extra = Vec::new();
 
@@ -70,7 +72,7 @@ pub fn build_playlist_screen(
     } else {
         None
     };
-    let empty_message = (context.tracks.is_empty() && !state.navigation.is_finding_unplaylisted).then(|| {
+    let empty_message = (ordered.is_empty() && !state.navigation.is_finding_unplaylisted).then(|| {
         if is_unplaylisted { "Every song is in a playlist." } else { "No tracks in this playlist." }.to_owned()
     });
 
@@ -83,7 +85,7 @@ pub fn build_playlist_screen(
         is_unplaylisted,
         is_own,
         back: Control::icon(Icon::Back, "Back", Action::Back),
-        track_count: context.tracks.len(),
+        track_count: ordered.len(),
         track_list,
         toolbar_extra,
         notice,
@@ -149,6 +151,15 @@ mod tests {
         assert_eq!(model.track_list.toolbar[0].label, "Reorder");
         assert_eq!(model.empty_message, None);
         assert_eq!(open_playlist_id(&state.navigation), Some("p1"));
+    }
+
+    /// After a startup restore the context holds every track of the root, in hash-map order.
+    #[test]
+    fn rows_are_the_playlists_tracks_in_its_order_whatever_the_context_holds() {
+        let state = state_with(playlist("p1", "Mix", &["b", "a"]), vec![track("a"), track("other"), track("b")]);
+        let model = build_playlist_screen(&state, &live(None, TrackPlayerStatus::Idle), &AppExtras::default(), false, None).unwrap();
+        let titles: Vec<&str> = model.track_list.rows.iter().map(|r| r.title.as_str()).collect();
+        assert_eq!((titles, model.track_count), (vec!["b.mp3", "a.mp3"], 2));
     }
 
     #[test]

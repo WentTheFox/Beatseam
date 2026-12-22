@@ -171,10 +171,12 @@ mod tests {
     #[test]
     fn the_payload_has_exactly_the_sendable_fields() {
         let payload = playback_payload(&state(true, Some(vec!["a".into(), "b".into()])), "Pixel", 1000.0, true);
-        assert_eq!(
-            Value::Object(payload).to_string(),
-            r#"{"currentTrackFileId":"t1","deviceName":"Pixel","loopMode":"all","playing":true,"playlistId":"p1","positionSeconds":12.5,"rootId":"r","shuffleEnabled":true,"shuffleOrder":["a","b"],"updatedAtMs":1000.0}"#
-        );
+        // Compared as values: whether objects keep their key order depends on which other crates are in the build.
+        let expected: Value = serde_json::from_str(
+            r#"{"currentTrackFileId":"t1","deviceName":"Pixel","loopMode":"all","playing":true,"playlistId":"p1","positionSeconds":12.5,"rootId":"r","shuffleEnabled":true,"shuffleOrder":["a","b"],"updatedAtMs":1000.0}"#,
+        )
+        .unwrap();
+        assert_eq!(Value::Object(payload), expected);
     }
 
     #[test]

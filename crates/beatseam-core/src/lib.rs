@@ -8,6 +8,9 @@
 // bound so the same code runs on wasm), and a few ports keep the TypeScript signature's argument list.
 #![allow(clippy::type_complexity, clippy::arc_with_non_send_sync, clippy::too_many_arguments)]
 
+#[cfg(feature = "uniffi")]
+uniffi::setup_scaffolding!();
+
 pub mod analysis;
 pub mod audio_engine;
 pub mod app_update;

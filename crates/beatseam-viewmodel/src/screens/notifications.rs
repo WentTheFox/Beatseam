@@ -8,6 +8,7 @@ use crate::screens::app::AppExtras;
 use crate::tokens;
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct NotificationRowModel {
     pub id: String,
     pub kind: NotificationKind,
@@ -31,6 +32,7 @@ pub struct NotificationRowModel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct NotificationBellModel {
     pub count: usize,
     pub badge_text: Option<String>,
@@ -41,6 +43,7 @@ pub struct NotificationBellModel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct NotificationsModel {
     pub bell: NotificationBellModel,
     pub panel_title: &'static str,

@@ -9,6 +9,7 @@ use beatseam_core::library_store::LoopMode;
 /// Canonical MDI icon names (the `@mdi/js` export name, e.g. `mdiPlay`). Renderers map these to their own
 /// representation: SVG paths on GPUI/web, generated vectors on Compose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum Icon {
     Back,
     Play,
@@ -118,6 +119,7 @@ impl Icon {
 /// Every user action a screen control can dispatch. Variants carry the id/value the app layer needs, so a
 /// thin renderer never has to reconstruct one from local UI state.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum Action {
     // Navigation / overlays
     OpenNowPlaying,
@@ -213,6 +215,7 @@ pub enum Action {
 
 /// One interactive control: its label, optional icon, action and enabled state.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct Control {
     pub label: String,
     pub icon: Option<Icon>,

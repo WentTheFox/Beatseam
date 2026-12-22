@@ -10,6 +10,7 @@ use crate::screens::app::AppExtras;
 use crate::screens::playlist::open_playlist_id;
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct PlaylistRowModel {
     pub playlist_id: String,
     pub root_id: String,
@@ -20,6 +21,7 @@ pub struct PlaylistRowModel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct AutomaticPlaylistModel {
     pub label: String,
     pub icon: Icon,
@@ -29,6 +31,7 @@ pub struct AutomaticPlaylistModel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct RootSectionModel {
     pub root_id: String,
     pub display_name: String,
@@ -43,6 +46,7 @@ pub struct RootSectionModel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct LyricsScopeModel {
     pub root_id: String,
     pub relative_path: String,
@@ -51,6 +55,7 @@ pub struct LyricsScopeModel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ContinueCardModel {
     pub device_id: String,
     pub heading: String,
@@ -61,6 +66,7 @@ pub struct ContinueCardModel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct LibraryModel {
     pub title: &'static str,
     pub add_folder: Option<Control>,

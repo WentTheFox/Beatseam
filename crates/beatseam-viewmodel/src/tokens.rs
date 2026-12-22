@@ -9,6 +9,7 @@ use beatseam_app::{ThemeMode, get_accent_color_hex};
 pub use beatseam_app::{ACCENT_COLOR_OPTIONS, DEFAULT_ACCENT_COLOR, DEFAULT_ACCENT_COLOR_ID};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct Colors {
     pub background: &'static str,
     pub text: &'static str,

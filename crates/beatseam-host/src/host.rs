@@ -1,9 +1,7 @@
-//! The desktop [`UiHost`]: owns the real app state (the `beatseam-app` thunks over the SQLite store, the
-//! mode-aware file access, the mixer engine + cpal output, the server connection and the offline library),
-//! builds the shared view model on every frame, and turns view actions back into app calls. All background
-//! work runs on the host's single-threaded local executor, driven from `pump` (called on every UI tick).
+//! [`Host`]: the app state behind a native UI. All background work runs on the host's single-threaded local
+//! executor, driven from `pump` (called whenever the UI ticks or a timer is due).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -31,17 +29,17 @@ use beatseam_server_mode::{
     DEFAULT_ID_LENGTH, ModeAwareFileAccess, ServerMode, ServerModeDeps, random_id,
 };
 use beatseam_tags::LoftyTagReader;
-use beatseam_ui::UiHost;
 use beatseam_viewmodel::{
     Action, AppExtras, AppOptions, AppViewModel, LyricsSyncInput, OnboardingInput, ServerSignInInput, SignInPhase,
-    SyncInputModality, TrackDetails, ViewportTier, build_app,
+    SyncInputModality, TrackDetails, UiHost, ViewportTier, build_app,
 };
 use platform_desktop::{
-    CpalOutput, FileSecretStore, FsOfflineBackend, LocalRuntime, PersistentRoots, SharedRuntime, SharedStdFileAccess,
+    CpalOutput, FsOfflineBackend, LocalRuntime, PersistentRoots, SharedRuntime, SharedStdFileAccess,
     UreqTransport, default_output_format,
 };
 
-use crate::jobs::{DesktopApp, DesktopJobs, DesktopOffline, DesktopPlayer, DesktopServer, DesktopStore, DownloadSource, ServerCell};
+use crate::secrets::{HostSecretStore, SecretBackend};
+use crate::jobs::{Scanned, HostApp, HostJobs, HostOffline, HostPlayer, HostServer, HostStore, DownloadSource, ServerCell};
 
 const ONBOARDING_DONE_KEY: &str = "desktop:onboarding_done";
 
@@ -64,21 +62,43 @@ fn drive<T: 'static>(runtime: &Arc<LocalRuntime>, future: impl std::future::Futu
     }
 }
 
-pub struct DesktopHost {
-    app: DesktopApp,
-    player: DesktopPlayer,
-    engine: Rc<MixerEngine<crate::jobs::DesktopFiles>>,
+/// What a platform decides about its host.
+pub struct HostConfig {
+    /// Where the database, granted folders and downloads live.
+    pub data_dir: PathBuf,
+    /// How this device is listed on the server.
+    pub device_name: String,
+    pub secrets: Box<dyn SecretBackend>,
+    /// Which gestures the lyrics sync screen should teach.
+    pub input_modality: SyncInputModality,
+    /// Turns a stored cover (a `data:` URI) into what the view models should carry. A renderer that fetches art
+    /// by key hands out the key here, so the images are not copied into every snapshot.
+    pub cover_art: CoverArtMapper,
+}
+
+pub type CoverArtMapper = Arc<dyn Fn(String) -> String + Send + Sync>;
+
+pub struct Host {
+    input_modality: SyncInputModality,
+    cover_art: CoverArtMapper,
+    scanned: Scanned,
+    /// Set when the player moved to another track by itself.
+    advanced: Rc<Cell<bool>>,
+    live: Rc<LivePlayback>,
+    app: HostApp,
+    player: HostPlayer,
+    engine: Rc<MixerEngine<crate::jobs::HostFiles>>,
     _audio: Option<CpalOutput>,
-    _ticker: PlaybackTicker<MixerEngine<crate::jobs::DesktopFiles>, LocalRuntime>,
-    files: Arc<crate::jobs::DesktopFiles>,
+    _ticker: PlaybackTicker<MixerEngine<crate::jobs::HostFiles>, LocalRuntime>,
+    files: Arc<crate::jobs::HostFiles>,
     local_files: Arc<StdFileAccess>,
-    store: Arc<DesktopStore>,
+    store: Arc<HostStore>,
     runtime: Arc<LocalRuntime>,
     started: Instant,
     roots: PersistentRoots,
     server: ServerCell,
-    offline: DesktopOffline,
-    loader: Arc<LyricsLoader<crate::jobs::DesktopFiles, DesktopStore>>,
+    offline: HostOffline,
+    loader: Arc<LyricsLoader<crate::jobs::HostFiles, HostStore>>,
 
     viewport_width: f32,
     search: String,
@@ -95,6 +115,7 @@ pub struct DesktopHost {
 
     details: Rc<RefCell<HashMap<String, TrackDetails>>>,
     details_fill_started: bool,
+    last_details_ms: u64,
     lyrics_requested: HashSet<String>,
     scanning: Rc<RefCell<HashSet<String>>>,
     remote: Rc<RefCell<Vec<beatseam_server_mode::RemotePlayback>>>,
@@ -106,8 +127,9 @@ pub struct DesktopHost {
     pending_sync_open: Option<Rc<RefCell<Option<(String, LyricsSyncInput, beatseam_core::lyrics::Tags)>>>>,
 }
 
-impl DesktopHost {
-    pub fn boot(data_dir: PathBuf) -> Result<Self, String> {
+impl Host {
+    pub fn boot(config: HostConfig) -> Result<Self, String> {
+        let HostConfig { data_dir, device_name, secrets, input_modality, cover_art } = config;
         std::fs::create_dir_all(&data_dir).map_err(|e| format!("{}: {e}", data_dir.display()))?;
         let store = Arc::new(SqliteLibraryStore::open(&data_dir.join("beatseam.db")).map_err(|e| e.to_string())?);
         let runtime = LocalRuntime::new();
@@ -117,14 +139,14 @@ impl DesktopHost {
         roots.apply(&local_files);
 
         let server: ServerCell = Rc::new(RefCell::new(None));
-        let mode: DesktopServer = drive(
+        let mode: HostServer = drive(
             &runtime,
             ServerMode::open(ServerModeDeps {
                 store: store.clone(),
                 transport: UreqTransport::new(),
                 runtime: SharedRuntime(runtime.clone()),
-                secret_store: FileSecretStore::new(data_dir.join("secret.token")),
-                device_name: Box::new(|| "Beatseam Desktop".to_owned()),
+                secret_store: HostSecretStore(secrets),
+                device_name: Box::new(move || device_name.clone()),
                 new_id: Box::new(|| random_id(&mut platform_desktop::random_bytes, DEFAULT_ID_LENGTH)),
                 same_origin: false,
             }),
@@ -132,7 +154,7 @@ impl DesktopHost {
         .map_err(|e| e.to_string())?;
         *server.borrow_mut() = Some(mode.clone());
 
-        let offline: DesktopOffline = drive(
+        let offline: HostOffline = drive(
             &runtime,
             OfflineLibrary::open(
                 FsOfflineBackend::new(data_dir.join("offline")),
@@ -150,7 +172,8 @@ impl DesktopHost {
             offline.clone(),
         ));
         let scanning = Rc::new(RefCell::new(HashSet::new()));
-        let jobs = Rc::new(DesktopJobs::new(files.clone(), store.clone(), runtime.clone(), server.clone(), scanning.clone()));
+        let scanned = Scanned::default();
+        let jobs = Rc::new(HostJobs::new(files.clone(), store.clone(), runtime.clone(), server.clone(), scanning.clone(), scanned.clone()));
         let loader = jobs.loader();
 
         let (rate, _channels) = default_output_format().unwrap_or((48_000, 2));
@@ -172,11 +195,15 @@ impl DesktopHost {
             })
         };
         let errors = player_errors.clone();
+        // The player calls this from inside its own callbacks, so the host acts on it from `pump`.
+        let advanced = Rc::new(Cell::new(false));
+        let on_advance = advanced.clone();
         let player = PlaylistPlayer::new(
             engine.clone(),
             runtime.clone(),
             resolve,
             PlaylistPlayerOptions {
+                on_advance: Some(Rc::new(move || on_advance.set(true))),
                 on_error: Some(Rc::new(move |message, id| {
                     errors.borrow_mut().push(match id {
                         Some(id) => format!("{message} ({id})"),
@@ -272,6 +299,11 @@ impl DesktopHost {
         });
 
         let host = Self {
+            input_modality,
+            cover_art,
+            scanned,
+            advanced,
+            live: live.clone(),
             app: app.clone(),
             player,
             engine,
@@ -300,6 +332,7 @@ impl DesktopHost {
             sync_tags: beatseam_core::lyrics::Tags::default(),
             details: Rc::new(RefCell::new(HashMap::new())),
             details_fill_started: false,
+            last_details_ms: 0,
             lyrics_requested: HashSet::new(),
             scanning,
             remote: Rc::new(RefCell::new(Vec::new())),
@@ -321,6 +354,20 @@ impl DesktopHost {
         }));
 
         Ok(host)
+    }
+
+    /// How long until a timer needs the host pumped again. `None` when only an outside event can change anything.
+    pub fn next_wake(&self) -> Option<std::time::Duration> {
+        if self.runtime.has_ready_tasks() {
+            return Some(std::time::Duration::ZERO);
+        }
+        let at = self.runtime.next_deadline_ms()?;
+        Some(std::time::Duration::from_millis(at.saturating_sub(self.started.elapsed().as_millis() as u64)))
+    }
+
+    /// Calls `notify` (from the audio thread) when a track or crossfade source finishes.
+    pub fn set_audio_event_notifier(&self, notify: Arc<dyn Fn() + Send + Sync>) {
+        self.engine.core().lock().unwrap_or_else(std::sync::PoisonError::into_inner).set_ended_notifier(notify);
     }
 
     fn spawn(&self, future: impl std::future::Future<Output = ()> + 'static) {
@@ -377,33 +424,37 @@ impl DesktopHost {
         self.roots.is_empty()
     }
 
-    fn mode(&self) -> Option<DesktopServer> {
+    fn mode(&self) -> Option<HostServer> {
         self.server.borrow().clone()
     }
 
-    fn spawn_fill_details(&self) {
+    /// Loads the display details of `ids`, or of every track when `None`.
+    fn spawn_fill_details(&self, ids: Option<Vec<String>>) {
         let store = self.store.clone();
         let details = self.details.clone();
         let offline = self.offline.clone();
+        let cover_art = self.cover_art.clone();
         self.spawn(async move {
-            let Ok(tracks) = store.list_all_tracks().await else { return };
-            for (i, track) in tracks.iter().enumerate() {
-                let metadata = store.get_metadata(&track.file_id).await.ok().flatten();
-                let cover = store.get_cover_art(&track.file_id).await.ok().flatten();
-                let has_lyrics = store.get_lyrics_assignment(&track.file_id).await.ok().flatten().is_some();
+            let ids = match ids {
+                Some(ids) => ids,
+                None => match store.list_all_tracks().await {
+                    Ok(tracks) => tracks.into_iter().map(|t| t.file_id).collect(),
+                    Err(_) => return,
+                },
+            };
+            for (i, id) in ids.iter().enumerate() {
+                let metadata = store.get_metadata(id).await.ok().flatten();
+                let cover = store.get_cover_art(id).await.ok().flatten().map(|uri| cover_art(uri));
+                let has_lyrics = store.get_lyrics_assignment(id).await.ok().flatten().is_some();
                 {
                     let mut map = details.borrow_mut();
-                    let entry = map.entry(track.file_id.clone()).or_default();
-                    if entry.metadata.is_none() {
-                        entry.metadata = metadata;
-                    }
-                    if entry.cover_art_uri.is_none() {
-                        entry.cover_art_uri = cover;
-                    }
+                    let entry = map.entry(id.clone()).or_default();
+                    entry.metadata = metadata.or_else(|| entry.metadata.take());
+                    entry.cover_art_uri = cover.or_else(|| entry.cover_art_uri.take());
                     entry.has_lyrics = entry.has_lyrics || has_lyrics;
-                    entry.offline_available = offline.is_available(&track.file_id);
+                    entry.offline_available = offline.is_available(id);
                 }
-                if i % 50 == 49 {
+                if i % 8 == 7 {
                     beatseam_core::tasks::yield_now().await;
                 }
             }
@@ -453,6 +504,7 @@ impl DesktopHost {
         let slot: Rc<RefCell<Option<(String, LyricsSyncInput, beatseam_core::lyrics::Tags)>>> = Rc::new(RefCell::new(None));
         let slot2 = slot.clone();
         let player = self.player.clone();
+        let modality = self.input_modality;
         self.spawn(async move {
             let scopes = store.get_lyrics_scopes().await.unwrap_or_default();
             match loader.load_assigned_lyrics(&scopes, &current).await {
@@ -465,7 +517,7 @@ impl DesktopHost {
                             cursor: None,
                             position_seconds: state.track.position_seconds,
                             duration_seconds: state.track.duration_seconds,
-                            modality: SyncInputModality::Keyboard,
+                            modality,
                             saving: false,
                             tooltip_key: None,
                             edge_preview: None,
@@ -484,10 +536,10 @@ impl DesktopHost {
     }
 }
 
-impl UiHost for DesktopHost {
+impl UiHost for Host {
     fn model(&self) -> AppViewModel {
         let live = self.player.get_state();
-        let mut tracks = self.details.borrow().clone();
+        let mut tracks = std::mem::take(&mut *self.details.borrow_mut());
         for (id, details) in tracks.iter_mut() {
             details.offline_available = self.offline.is_available(id);
         }
@@ -522,6 +574,7 @@ impl UiHost for DesktopHost {
             notifications_open: self.notifications_open,
         };
         let mut model = self.app.store().read(|s| build_app(s, &live, &extras, &options));
+        *self.details.borrow_mut() = extras.tracks;
         // The shared view model has no search query (the TS screens filter before building tracks), so the
         // desktop filters the built rows by the details strings they already carry.
         let query = self.search.trim().to_lowercase();
@@ -540,7 +593,14 @@ impl UiHost for DesktopHost {
         let now = self.started.elapsed().as_millis() as u64;
         self.runtime.set_now(now);
         self.engine.poll_events();
-        self.runtime.run_until_stalled();
+        self.runtime.run_for(std::time::Duration::from_millis(8));
+        // Every change to the player has to be published: the store mirrors it from there, and the position timer
+        // only starts again on a publish.
+        if self.advanced.take() {
+            self.app.player_advanced();
+        } else if self.player.get_state() != self.live.snapshot() {
+            self.app.publish_live();
+        }
 
         let errors: Vec<String> = self.player_errors.borrow_mut().drain(..).collect();
         for error in errors {
@@ -549,7 +609,16 @@ impl UiHost for DesktopHost {
 
         if !self.details_fill_started {
             self.details_fill_started = true;
-            self.spawn_fill_details();
+            self.spawn_fill_details(None);
+        }
+        // Tags read by the background pass show up as they come in, a batch at a time.
+        let now_ids = {
+            let mut scanned = self.scanned.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if scanned.len() >= 16 || now.saturating_sub(self.last_details_ms) >= 500 { std::mem::take(&mut *scanned) } else { Vec::new() }
+        };
+        if !now_ids.is_empty() {
+            self.last_details_ms = now;
+            self.spawn_fill_details(Some(now_ids));
         }
         self.ensure_current_lyrics();
 
@@ -853,10 +922,10 @@ impl UiHost for DesktopHost {
                 });
             }
             Action::EditRawPlaylist => {
-                self.app.add_error("Edit raw playlist", Some("The raw .m3u8 editor isn't available on desktop yet."));
+                self.app.add_error("Edit raw playlist", Some("The raw .m3u8 editor isn't available here yet."));
             }
             Action::RenamePlaylist => {
-                self.app.add_error("Rename playlist", Some("Renaming needs a name prompt, which desktop doesn't have yet."));
+                self.app.add_error("Rename playlist", Some("Renaming needs a name prompt, which this app doesn't have yet."));
             }
             Action::DeletePlaylist => {
                 let app = self.app.clone();
@@ -927,7 +996,7 @@ impl UiHost for DesktopHost {
                 });
             }
             Action::SetDiscordRichPresence { enabled } => {
-                // Stored like on every platform; the Windows/desktop presence bridge is a later native module.
+                // Stored like on every platform; the desktop presence bridge is a later native module.
                 self.app.update_settings(SettingsPatch {
                     discord_rich_presence_enabled: Some(enabled),
                     ..Default::default()
@@ -1027,7 +1096,7 @@ impl UiHost for DesktopHost {
     }
 }
 
-impl DesktopHost {
+impl Host {
     fn go_back(&mut self) {
         if self.sync_input.is_some() {
             self.sync_input = None;
@@ -1082,7 +1151,7 @@ impl DesktopHost {
         let callbacks = self.callbacks();
         self.app.open_playlist(context.clone(), &callbacks);
         self.store_dispatch(|s| s.navigation.playing_context_set_from_screen());
-        let ids: Vec<String> = context.tracks.iter().map(|t| t.file_id.clone()).collect();
+        let ids: Vec<String> = context.ordered_tracks().into_iter().map(|t| t.file_id).collect();
         let player = self.player.clone();
         let app = self.app.clone();
         let patch = PlaybackPatch {

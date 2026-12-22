@@ -6,6 +6,7 @@
 
 /// The three responsive tiers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum ViewportTier {
     #[default]
     Narrow,
@@ -44,6 +45,7 @@ impl ViewportTier {
 
 /// Which panes a renderer draws in the main content area.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct PaneLayout {
     pub tier: ViewportTier,
     pub show_library_pane: bool,

@@ -7,6 +7,7 @@ use crate::format::format_ago;
 use crate::screens::app::AppExtras;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum SignInPhase {
     #[default]
     Idle,
@@ -29,6 +30,7 @@ pub struct ServerSignInInput {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct DeviceCodeView {
     pub user_code: String,
     pub verification_uri: String,
@@ -38,6 +40,7 @@ pub struct DeviceCodeView {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ServerSignInModel {
     pub uses_browser_session: bool,
     pub hint: &'static str,
@@ -113,12 +116,14 @@ pub struct OnboardingInput {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct SetupRequiredModel {
     pub hint: &'static str,
     pub create_account: Control,
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct OnboardingModel {
     pub title: &'static str,
     pub lead: &'static str,
@@ -155,6 +160,7 @@ pub fn build_onboarding(input: &OnboardingInput, colors: crate::tokens::Colors) 
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ServerAccountModel {
     pub signed_in_label: &'static str,
     pub user_name: String,
@@ -167,6 +173,7 @@ pub struct ServerAccountModel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ServerScreenModel {
     pub title: &'static str,
     pub back: Control,

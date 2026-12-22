@@ -109,6 +109,7 @@ pub(crate) fn derive_playback_display(state: &AppState, live: &PlaylistPlayerSta
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct PlayerControlsModel {
     pub loop_mode: LoopMode,
     pub loop_icon: Icon,
@@ -179,6 +180,7 @@ pub(crate) fn build_player_controls(state: &AppState, live: &PlaylistPlayerState
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct LyricsLineModel {
     pub index: usize,
     pub text: String,
@@ -217,6 +219,7 @@ fn lyrics_line_opacity(index: usize, current_index: Option<usize>) -> f32 {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct LyricsModel {
     pub track_file_id: String,
     pub loading: bool,
@@ -315,6 +318,7 @@ fn build_lyrics_body(
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct NowPlayingModel {
     pub title: String,
     pub up_next_title: Option<String>,

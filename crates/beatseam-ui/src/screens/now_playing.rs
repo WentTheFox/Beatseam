@@ -247,7 +247,7 @@ fn render_crossfade_art(art: &CrossfadeArtModel, palette: &Palette) -> AnyElemen
     let arm_len = disc_size * beatseam_viewmodel::TONEARM_ARM_LENGTH_FRACTION as f32;
     let accent = palette.accent;
     let groove_alpha = palette.text.alpha(0.10);
-    let groove_diameters = art.groove_ring_diameters;
+    let groove_diameters = art.groove_ring_diameters.clone();
     let disc = canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
@@ -303,7 +303,7 @@ fn paint_disc(
     arm_len: f32,
     accent: gpui::Rgba,
     groove: gpui::Rgba,
-    groove_diameters: [f32; 3],
+    groove_diameters: Vec<f32>,
 ) {
     let c = bounds.center();
     let r = f32::from(bounds.size.width.min(bounds.size.height)) / 2.0;

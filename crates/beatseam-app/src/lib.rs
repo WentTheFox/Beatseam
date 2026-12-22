@@ -5,6 +5,9 @@
 //! the library store, the players, server mode). Nothing in a slice does I/O, so each is tested as plain data.
 #![allow(clippy::type_complexity, clippy::arc_with_non_send_sync, clippy::too_many_arguments)] // see beatseam-core's lib.rs
 
+#[cfg(feature = "uniffi")]
+uniffi::setup_scaffolding!();
+
 mod app;
 mod app_actions;
 mod fast_display;
