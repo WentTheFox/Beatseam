@@ -439,6 +439,12 @@ impl<E: AudioEngine + 'static> TrackPlayer<E> {
         }
     }
 
+    /// Playing, but waiting for the rest of the audio to arrive.
+    pub fn is_buffering(&self) -> bool {
+        let state = self.inner.state.borrow();
+        state.status == TrackPlayerStatus::Playing && state.source.as_ref().is_some_and(|s| s.is_buffering())
+    }
+
     fn get_position_seconds(&self) -> f64 {
         self.position_of(&self.inner.state.borrow())
     }
@@ -450,6 +456,9 @@ impl<E: AudioEngine + 'static> TrackPlayer<E> {
     fn position_of(&self, state: &State<E::Source>) -> f64 {
         if state.source.is_none() {
             return state.start_offset_seconds;
+        }
+        if let Some(position) = state.source.as_ref().and_then(|s| s.position_seconds()) {
+            return position;
         }
         state.start_offset_seconds + (self.inner.engine.now() - state.started_at_engine_time) * state.current_rate
     }

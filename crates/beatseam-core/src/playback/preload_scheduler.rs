@@ -247,7 +247,7 @@ mod tests {
         }
 
         fn resolve_next(&self) {
-            self.settle_next(Ok(Arc::new(DecodedAudio { sample_rate: 44100, channel_data: vec![] })));
+            self.settle_next(Ok(Arc::new(DecodedAudio { sample_rate: 44100, channel_data: vec![], stream: None })));
         }
 
         fn reject_next(&self) {

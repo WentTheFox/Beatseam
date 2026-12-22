@@ -1,5 +1,6 @@
 use std::future::Future;
 
+use beatseam_core::audio::MediaBytes;
 use beatseam_core::file_access::{CallOptions, DirectoryEntry, FileAccess, FileAccessError, FileRef, GrantedRoot, LyricsAnswer, RootKind};
 use beatseam_core::offline::{BackendError, OfflineBackend, OfflineLibrary, OfflineRuntime, OfflineSource};
 use beatseam_core::library_store::LibraryStore;
@@ -17,6 +18,10 @@ pub trait ServerLink {
     fn roots(&self) -> Vec<GrantedRoot>;
     /// A track's audio from the server; fails when there is no connection.
     fn stream_bytes(&self, file_id: &str) -> impl Future<Output = Result<Vec<u8>, FileAccessError>>;
+    /// The same audio, read as it is needed.
+    fn open_stream(&self, _file_id: &str) -> Option<Box<dyn MediaBytes>> {
+        None
+    }
     /// The server's parsed lyrics for a track.
     fn lyrics_for(&self, track_file_id: &str) -> impl Future<Output = Result<LyricsAnswer, FileAccessError>>;
 }
@@ -80,6 +85,19 @@ impl<V: ServerLink, O: OfflineAccess> FileAccess for ServerFileAccess<V, O> {
         Ok(Vec::new())
     }
 
+    async fn open_media(&self, file: &FileRef) -> Option<Box<dyn MediaBytes>> {
+        // Same order as below: a stored copy, then one stored while playing, then the server.
+        if let Ok(Some(stored)) = self.offline.read(&file.id).await {
+            return Some(Box::new(std::io::Cursor::new(stored)));
+        }
+        if self.offline.fetch_for_playback(&file.id).await
+            && let Ok(Some(kept)) = self.offline.read(&file.id).await
+        {
+            return Some(Box::new(std::io::Cursor::new(kept)));
+        }
+        self.link.open_stream(&file.id)
+    }
+
     async fn read_file_bytes(&self, file: &FileRef, _opts: CallOptions) -> Result<Vec<u8>, FileAccessError> {
         // A downloaded (and still current) copy plays with no network at all.
         if let Some(stored) = self.offline.read(&file.id).await.map_err(|e| FileAccessError::Io(e.0))? {
@@ -135,6 +153,10 @@ impl<L: FileAccess, V: ServerLink, O: OfflineAccess> FileAccess for ModeAwareFil
 
     async fn list_directory(&self, root_id: &str, relative_path: Option<&str>, opts: CallOptions) -> Result<Vec<DirectoryEntry>, FileAccessError> {
         if self.active() { self.server.list_directory(root_id, relative_path, opts).await } else { self.local.list_directory(root_id, relative_path, opts).await }
+    }
+
+    async fn open_media(&self, file: &FileRef) -> Option<Box<dyn MediaBytes>> {
+        if self.active() { self.server.open_media(file).await } else { self.local.open_media(file).await }
     }
 
     async fn read_file_bytes(&self, file: &FileRef, opts: CallOptions) -> Result<Vec<u8>, FileAccessError> {

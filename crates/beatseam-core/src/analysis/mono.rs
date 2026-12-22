@@ -26,7 +26,7 @@ mod tests {
     use super::*;
 
     fn audio(channels: Vec<Vec<f32>>) -> DecodedAudio {
-        DecodedAudio { sample_rate: 44100, channel_data: channels }
+        DecodedAudio { sample_rate: 44100, channel_data: channels, stream: None }
     }
 
     #[test]

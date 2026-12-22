@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use beatseam_core::audio::DecodedAudio;
+use beatseam_core::audio::{DecodedAudio, PcmCursor, PcmRead, PcmStream};
 
 /// A scheduled change to a parameter, in engine-clock seconds.
 #[derive(Clone, Debug, PartialEq)]
@@ -97,6 +97,9 @@ struct Voice {
     start_frame: Option<u64>,
     /// Position in the source's own frames (fractional).
     position: f64,
+    /// For streamed audio: where in the stream it reads, and whether the last read found nothing yet.
+    cursor: PcmCursor,
+    starved: bool,
     gain: Param,
     rate: f64,
     /// Engine clock frame the voice is cut off at, if a stop was scheduled.
@@ -138,7 +141,7 @@ impl MixerCore {
     pub fn add_voice(&mut self, audio: Arc<DecodedAudio>) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
-        self.voices.push(Voice { id, audio, start_frame: None, position: 0.0, gain: Param::new(1.0), rate: 1.0, stop_frame: None });
+        self.voices.push(Voice { id, audio, start_frame: None, position: 0.0, cursor: PcmCursor::default(), starved: false, gain: Param::new(1.0), rate: 1.0, stop_frame: None });
         id
     }
 
@@ -159,7 +162,31 @@ impl MixerCore {
         let Some(voice) = self.voice(id) else { return Ok(()) };
         voice.start_frame = Some(start);
         voice.position = offset * f64::from(voice.audio.sample_rate);
+        voice.cursor = PcmCursor::default();
+        voice.starved = voice.audio.stream.as_ref().is_some_and(|s| s.sample(voice.position as u64, 0).is_none() && (voice.position as u64) < s.frames());
         Ok(())
+    }
+
+    /// Where a voice playing a stream has got to; it stands still while the data is late. `None` for other voices.
+    pub fn streaming_position_seconds(&self, id: u64) -> Option<f64> {
+        let voice = self.voices.iter().find(|v| v.id == id && v.start_frame.is_some() && v.audio.stream.is_some())?;
+        Some(voice.position / f64::from(voice.audio.sample_rate))
+    }
+
+    /// The sample rate of a voice's own audio.
+    pub fn source_rate(&self, id: u64) -> u32 {
+        self.voices.iter().find(|v| v.id == id).map_or(0, |v| v.audio.sample_rate)
+    }
+
+    /// A voice's stream and the frame it is at.
+    pub fn stream_of(&self, id: u64) -> Option<(Arc<PcmStream>, u64)> {
+        let voice = self.voices.iter().find(|v| v.id == id)?;
+        Some((voice.audio.stream.clone()?, voice.position.max(0.0) as u64))
+    }
+
+    /// Whether the voice is waiting for its stream to catch up.
+    pub fn is_starved(&self, id: u64) -> bool {
+        self.voices.iter().any(|v| v.id == id && v.start_frame.is_some() && v.starved)
     }
 
     pub fn set_gain(&mut self, id: u64, value: f64) {
@@ -226,7 +253,7 @@ impl MixerCore {
                 if clock < start || voice.stop_frame.is_some_and(|s| clock >= s) {
                     continue;
                 }
-                let (l, r) = voice.sample();
+                let Some((l, r)) = voice.sample() else { continue };
                 let gain = voice.gain.value_at(seconds) as f32;
                 left += l * gain;
                 right += r * gain;
@@ -260,11 +287,32 @@ impl MixerCore {
 
 impl Voice {
     fn length(&self) -> f64 {
-        self.audio.channel_data.first().map_or(0.0, |c| c.len() as f64)
+        match &self.audio.stream {
+            Some(stream) => stream.frames() as f64,
+            None => self.audio.channel_data.first().map_or(0.0, |c| c.len() as f64),
+        }
     }
 
     /// The (left, right) sample at the current position, linearly interpolated; mono plays on both sides.
-    fn sample(&self) -> (f32, f32) {
+    /// `None` while a stream has yet to deliver it: the voice is silent and stays where it is.
+    fn sample(&mut self) -> Option<(f32, f32)> {
+        if let Some(stream) = &self.audio.stream {
+            let read = stream.read(&mut self.cursor, &mut self.position);
+            self.starved = read == PcmRead::Waiting;
+            return match read {
+                PcmRead::Frame(left, right) => Some((left, right)),
+                PcmRead::Waiting => None,
+                // Nothing will ever come: put it past the end, so that the voice finishes.
+                PcmRead::Over => {
+                    self.position = self.position.max(stream.frames() as f64);
+                    None
+                }
+            };
+        }
+        Some(self.decoded_sample())
+    }
+
+    fn decoded_sample(&self) -> (f32, f32) {
         let channels = &self.audio.channel_data;
         if channels.is_empty() || self.position < 0.0 {
             return (0.0, 0.0);
@@ -288,13 +336,33 @@ mod tests {
     use super::*;
 
     fn audio(rate: u32, left: f32, right: f32, frames: usize) -> Arc<DecodedAudio> {
-        Arc::new(DecodedAudio { sample_rate: rate, channel_data: vec![vec![left; frames], vec![right; frames]] })
+        Arc::new(DecodedAudio { sample_rate: rate, channel_data: vec![vec![left; frames], vec![right; frames]], stream: None })
     }
 
     fn render(core: &mut MixerCore, frames: usize) -> Vec<f32> {
         let mut out = vec![0.0; frames * 2];
         core.render(&mut out, 2);
         out
+    }
+
+    #[test]
+    fn a_voice_waits_for_late_data_instead_of_playing_past_it() {
+        let stream = Arc::new(PcmStream::new(1, 40_000));
+        stream.append(0, &[0.5; 8192]);
+        let mut core = MixerCore::new(8000);
+        let voice = core.add_voice(Arc::new(DecodedAudio { sample_rate: 8000, channel_data: Vec::new(), stream: Some(stream.clone()) }));
+        core.schedule_start(voice, 0.0, 0.0).unwrap();
+        assert!(render(&mut core, 16_000)[0] > 0.4);
+        assert_eq!(core.streaming_position_seconds(voice), Some(8192.0 / 8000.0), "stood still at the end of what arrived");
+        assert!(render(&mut core, 100).iter().all(|s| *s == 0.0));
+        assert_eq!(core.active_voices(), 1);
+        assert!(core.is_starved(voice));
+
+        stream.append(0, &[0.5; 31_808]);
+        stream.finish(0, true);
+        assert!(render(&mut core, 100)[0] > 0.4);
+        render(&mut core, 40_000);
+        assert_eq!(core.take_ended(), [voice]);
     }
 
     #[test]
@@ -336,7 +404,7 @@ mod tests {
     #[test]
     fn an_offset_skips_into_the_audio_and_mono_plays_on_both_sides() {
         let mut core = MixerCore::new(100);
-        let mono = Arc::new(DecodedAudio { sample_rate: 100, channel_data: vec![(0..100).map(|i| i as f32).collect()] });
+        let mono = Arc::new(DecodedAudio { sample_rate: 100, channel_data: vec![(0..100).map(|i| i as f32).collect()], stream: None });
         let id = core.add_voice(mono);
         core.schedule_start(id, 0.0, 0.25).unwrap();
         let out = render(&mut core, 3);
@@ -424,7 +492,7 @@ mod tests {
     #[test]
     fn a_source_at_another_sample_rate_is_resampled_to_the_output_rate() {
         let mut core = MixerCore::new(100);
-        let slow = Arc::new(DecodedAudio { sample_rate: 50, channel_data: vec![vec![0.0, 1.0, 2.0, 3.0]] });
+        let slow = Arc::new(DecodedAudio { sample_rate: 50, channel_data: vec![vec![0.0, 1.0, 2.0, 3.0]], stream: None });
         let id = core.add_voice(slow);
         core.schedule_start(id, 0.0, 0.0).unwrap();
         let out = render(&mut core, 6);
@@ -434,7 +502,7 @@ mod tests {
     #[test]
     fn rate_changes_how_fast_the_audio_is_consumed() {
         let mut core = MixerCore::new(100);
-        let id = core.add_voice(Arc::new(DecodedAudio { sample_rate: 100, channel_data: vec![(0..100).map(|i| i as f32).collect()] }));
+        let id = core.add_voice(Arc::new(DecodedAudio { sample_rate: 100, channel_data: vec![(0..100).map(|i| i as f32).collect()], stream: None }));
         core.set_rate(id, 2.0);
         core.schedule_start(id, 0.0, 0.0).unwrap();
         let out = render(&mut core, 3);
@@ -445,7 +513,7 @@ mod tests {
     fn rendering_is_independent_of_the_buffer_size() {
         let make = || {
             let mut core = MixerCore::new(100);
-            let a = core.add_voice(Arc::new(DecodedAudio { sample_rate: 100, channel_data: vec![(0..300).map(|i| (i as f32 * 0.01).sin()).collect(), vec![0.25; 300]] }));
+            let a = core.add_voice(Arc::new(DecodedAudio { sample_rate: 100, channel_data: vec![(0..300).map(|i| (i as f32 * 0.01).sin()).collect(), vec![0.25; 300]], stream: None }));
             let b = core.add_voice(audio(100, 0.1, 0.2, 200));
             core.schedule_start(a, 0.0, 0.0).unwrap();
             core.schedule_start(b, 1.0, 0.0).unwrap();

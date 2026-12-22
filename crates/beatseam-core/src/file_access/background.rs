@@ -1,3 +1,4 @@
+use crate::audio::MediaBytes;
 use super::types::{CallOptions, DirectoryEntry, FileAccess, FileAccessError, FileRef, GrantedRoot, LyricsAnswer, RootKind};
 
 /// Wraps a [`FileAccess`] so every read call is marked "may not prompt" - for background/idle-scheduled passes (lyrics
@@ -39,6 +40,10 @@ impl<F: FileAccess> FileAccess for BackgroundFileAccess<F> {
 
     fn read_file_bytes(&self, file: &FileRef, _opts: CallOptions) -> impl Future<Output = Result<Vec<u8>, FileAccessError>> {
         self.inner.read_file_bytes(file, CallOptions::BACKGROUND)
+    }
+
+    fn open_media(&self, file: &FileRef) -> impl Future<Output = Option<Box<dyn MediaBytes>>> {
+        self.inner.open_media(file)
     }
 
     fn read_file_text(&self, file: &FileRef, _opts: CallOptions) -> impl Future<Output = Result<String, FileAccessError>> {

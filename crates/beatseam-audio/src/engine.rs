@@ -6,8 +6,11 @@ use beatseam_core::audio::DecodedAudio;
 use beatseam_core::audio_engine::{AudioEngine, DecodeError, EngineError, OnEnded, RampSpec, SourceNode};
 use beatseam_core::file_access::{CallOptions, FileAccess, FileRef};
 
-use crate::decode::decode_audio;
+use crate::decode::{decode_audio, open_streaming};
 use crate::mixer::MixerCore;
+
+/// A download this close behind where playback wants to be is waited for rather than joined by a second one.
+const JUMP_IF_SHORT_BY_SECONDS: u32 = 5;
 
 fn locked(core: &Mutex<MixerCore>) -> std::sync::MutexGuard<'_, MixerCore> {
     // A poisoned lock means a panic elsewhere while mixing; the mixer's state is still plain data, so keep going.
@@ -98,6 +101,14 @@ impl SourceNode for MixerSource {
     fn stop(&self, when_seconds: Option<f64>) {
         locked(&self.core).stop(self.voice, when_seconds);
     }
+
+    fn position_seconds(&self) -> Option<f64> {
+        locked(&self.core).streaming_position_seconds(self.voice)
+    }
+
+    fn is_buffering(&self) -> bool {
+        locked(&self.core).is_starved(self.voice)
+    }
 }
 
 impl<F: FileAccess> AudioEngine for MixerEngine<F> {
@@ -109,6 +120,12 @@ impl<F: FileAccess> AudioEngine for MixerEngine<F> {
         decode_audio(bytes, extension.as_deref()).map(Arc::new).map_err(DecodeError)
     }
 
+    async fn open_file(&self, file: &FileRef) -> Result<Arc<DecodedAudio>, DecodeError> {
+        let Some(source) = self.files.open_media(file).await else { return self.decode_file(file).await };
+        let extension = file.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+        open_streaming(source, extension).await.map_err(DecodeError)
+    }
+
     fn create_source(&self, audio: &Arc<DecodedAudio>, on_ended: Option<OnEnded>) -> MixerSource {
         let voice = locked(&self.core).add_voice(audio.clone());
         if let Some(callback) = on_ended {
@@ -118,7 +135,16 @@ impl<F: FileAccess> AudioEngine for MixerEngine<F> {
     }
 
     fn schedule_start(&self, source: &MixerSource, when_seconds: f64, offset_seconds: f64) -> Result<(), EngineError> {
-        locked(&self.core).schedule_start(source.voice, when_seconds, offset_seconds).map_err(EngineError)
+        let stream = {
+            let mut core = locked(&self.core);
+            core.schedule_start(source.voice, when_seconds, offset_seconds).map_err(EngineError)?;
+            core.stream_of(source.voice)
+        };
+        // Outside the lock: this may start a thread.
+        if let Some((stream, frame)) = stream {
+            stream.request(frame, u64::from(JUMP_IF_SHORT_BY_SECONDS) * u64::from(locked(&self.core).source_rate(source.voice)));
+        }
+        Ok(())
     }
 
     fn now(&self) -> f64 {

@@ -57,7 +57,7 @@ mod tests {
     }
 
     fn audio(samples: Vec<f32>) -> DecodedAudio {
-        DecodedAudio { sample_rate: SR, channel_data: vec![samples] }
+        DecodedAudio { sample_rate: SR, channel_data: vec![samples], stream: None }
     }
 
     #[test]

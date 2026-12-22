@@ -66,7 +66,7 @@ mod tests {
 
     fn tone() -> DecodedAudio {
         let samples: Vec<f32> = (0..44_100 * 4).map(|i| (i as f32 * 0.05).sin() * 0.3).collect();
-        DecodedAudio { sample_rate: 44_100, channel_data: vec![samples] }
+        DecodedAudio { sample_rate: 44_100, channel_data: vec![samples], stream: None }
     }
 
     fn stored(gain: f64, size: u64, mtime: f64, version: u32) -> AnalysisResult {

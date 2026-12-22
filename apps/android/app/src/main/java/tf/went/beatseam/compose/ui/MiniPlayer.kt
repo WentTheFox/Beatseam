@@ -24,7 +24,9 @@ import uniffi.beatseam_viewmodel.MiniPlayerModel
 fun MiniPlayer(mini: MiniPlayerModel, ui: UiActions) {
     val palette = LocalPalette.current
     Column(Modifier.fillMaxWidth()) {
-        LinearProgressIndicator(
+        if (mini.isLoading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), trackColor = palette.faded(0.25f), gapSize = 0.dp)
+        } else LinearProgressIndicator(
             progress = { mini.progress.coerceIn(0f, 1f) },
             Modifier.fillMaxWidth().height(2.dp),
             trackColor = palette.faded(0.25f),

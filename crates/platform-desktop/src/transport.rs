@@ -3,6 +3,9 @@
 
 use std::time::Duration;
 
+use beatseam_core::audio::MediaBytes;
+
+use crate::media::RangeReader;
 use crate::offload::offload;
 
 use beatseam_core::http::{HttpRequest, HttpResponse, HttpTransport, Method, TransportError};
@@ -39,6 +42,10 @@ impl HttpTransport for UreqTransport {
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
         let agent = self.agent.clone();
         offload(move || send_blocking(&agent, request)).await
+    }
+
+    fn open_media(&self, url: &str, headers: &[(String, String)]) -> Option<Box<dyn MediaBytes>> {
+        Some(Box::new(RangeReader::new(self.agent.clone(), url.to_owned(), headers.to_vec())))
     }
 }
 
@@ -78,7 +85,8 @@ fn send_blocking(agent: &ureq::Agent, request: HttpRequest) -> Result<HttpRespon
         .iter()
         .filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned())))
         .collect();
-    let body = response.body_mut().read_to_vec().map_err(failure(&request.url))?;
+    // ureq stops at 10 MB unless told otherwise, which is smaller than many lossless tracks.
+    let body = response.body_mut().with_config().limit(u64::MAX).read_to_vec().map_err(failure(&request.url))?;
     Ok(HttpResponse {
         status: status.as_u16(),
         status_text: status.canonical_reason().unwrap_or_default().to_owned(),

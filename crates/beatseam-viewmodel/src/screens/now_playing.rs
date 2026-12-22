@@ -391,7 +391,8 @@ pub fn build_now_playing(state: &AppState, live: &PlaylistPlayerState, extras: &
         duration_label: format_seconds(duration_seconds),
         progress_fraction,
         // A seek mid-crossfade would target the outgoing source while the bar shows the incoming track.
-        seek_enabled: !display.is_crossfading && !display.is_loading && live.current_file_id.is_some(),
+        // Seeking away is the way out of a long wait for data, so only a track that isn't there yet blocks it.
+        seek_enabled: !display.is_crossfading && !(display.is_loading && live.track.status == TrackPlayerStatus::Loading) && live.current_file_id.is_some(),
         disabled: live.current_file_id.is_none(),
         docked,
         back: (!docked).then(|| Control::icon(Icon::Back, "Now Playing", Action::CloseNowPlaying)),

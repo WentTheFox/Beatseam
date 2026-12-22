@@ -1,5 +1,6 @@
 use std::fmt;
 
+use crate::audio::MediaBytes;
 use crate::lyrics::ParsedLyrics;
 
 /// Opaque handle to a file inside a user-granted root directory. Shape is intentionally minimal - platform adapters
@@ -139,6 +140,11 @@ pub trait FileAccess {
     fn list_directory(&self, root_id: &str, relative_path: Option<&str>, opts: CallOptions) -> impl Future<Output = Result<Vec<DirectoryEntry>, FileAccessError>>;
 
     fn read_file_bytes(&self, file: &FileRef, opts: CallOptions) -> impl Future<Output = Result<Vec<u8>, FileAccessError>>;
+    /// The file's bytes as something read bit by bit, so playback can start before all of them are here. `None`
+    /// where that isn't possible; [`read_file_bytes`](Self::read_file_bytes) then does.
+    fn open_media(&self, _file: &FileRef) -> impl Future<Output = Option<Box<dyn MediaBytes>>> {
+        async { None }
+    }
     fn read_file_text(&self, file: &FileRef, opts: CallOptions) -> impl Future<Output = Result<String, FileAccessError>>;
 
     /// Creates (or overwrites) a text file at `relative_path` under `root_id`. The parent directory must already exist;

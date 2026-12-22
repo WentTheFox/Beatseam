@@ -219,8 +219,7 @@ async fn decode_with_ffmpeg(absolute_path: &Path) -> Result<DecodedAudio, String
     }
     Ok(DecodedAudio {
         sample_rate: SAMPLE_RATE,
-        channel_data: vec![left, right],
-    })
+        channel_data: vec![left, right], stream: None })
 }
 
 async fn probe_duration_seconds(absolute_path: &Path) -> Option<f64> {

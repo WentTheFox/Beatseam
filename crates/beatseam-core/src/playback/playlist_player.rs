@@ -103,7 +103,7 @@ pub struct PlaylistPlayerState {
     /// *that*. A caller that needs to label "outgoing"/"incoming" correctly regardless of which triggered the crossfade should
     /// use this instead of either of those.
     pub pending_crossfade_file_ids: Option<CrossfadeFileIds>,
-    /// True while `track.status` is `Loading` AND that decode is actually heading toward playback (a person tapping a track,
+    /// Also true while a playing track waits for its data. Otherwise true while `track.status` is `Loading` AND that decode is actually heading toward playback (a person tapping a track,
     /// a manual/natural next/previous) - false for a [`load_playlist`](PlaylistPlayer::load_playlist) decode (e.g. the
     /// on-launch restore, which deliberately leaves the track paused). A UI showing a per-track loading spinner (as opposed
     /// to a play/pause glyph) should gate on this, not just the status - otherwise the restored track shows a spinner on
@@ -321,7 +321,9 @@ impl<E: AudioEngine + 'static, R: Runtime + 'static> PlaylistPlayer<E, R> {
     /// scheduler, so both feed the same just-in-time analysis hook.
     async fn decode_and_notify(&self, file_id: &str) -> Result<Arc<DecodedAudio>, String> {
         let file = (self.inner.resolve_track)(file_id).await?;
-        let decoded = self.inner.engine.decode_file(&file).await.map_err(|e| e.to_string())?;
+        // Whoever wants the samples afterwards needs all of them; playback alone can start on the first.
+        let decoded = if self.inner.on_decoded.is_some() { self.inner.engine.decode_file(&file).await } else { self.inner.engine.open_file(&file).await };
+        let decoded = decoded.map_err(|e| e.to_string())?;
         // Does the engine's otherwise-lazy native-buffer setup now. For the preload scheduler (this decode finishing well ahead
         // of when the track is actually needed), that moves a real synchronous stall off the track-switch/crossfade moment; for
         // a cache-miss cold decode it's no worse (creating the source would do the identical work moments later regardless).
@@ -836,7 +838,7 @@ impl<E: AudioEngine + 'static, R: Runtime + 'static> PlaylistPlayer<E, R> {
             shuffle_enabled: state.shuffle_enabled,
             track,
             pending_crossfade_file_ids: state.pending_crossfade_file_ids.clone(),
-            is_loading_for_playback: track.status == TrackPlayerStatus::Loading && state.loading_for_playback,
+            is_loading_for_playback: (track.status == TrackPlayerStatus::Loading && state.loading_for_playback) || self.inner.track_player.is_buffering(),
         }
     }
 

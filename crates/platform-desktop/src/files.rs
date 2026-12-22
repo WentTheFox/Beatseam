@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use beatseam_core::audio::MediaBytes;
 use beatseam_core::file_access::{
     CallOptions, DirectoryEntry, FileAccess, FileAccessError, FileRef, GrantedRoot, LyricsAnswer, RootKind,
 };
@@ -36,6 +37,10 @@ impl FileAccess for SharedStdFileAccess {
 
     async fn read_file_bytes(&self, file: &FileRef, opts: CallOptions) -> Result<Vec<u8>, FileAccessError> {
         self.0.read_file_bytes(file, opts).await
+    }
+
+    async fn open_media(&self, file: &FileRef) -> Option<Box<dyn MediaBytes>> {
+        self.0.open_media(file).await
     }
 
     async fn read_file_text(&self, file: &FileRef, opts: CallOptions) -> Result<String, FileAccessError> {

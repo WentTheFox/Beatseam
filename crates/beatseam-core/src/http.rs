@@ -87,6 +87,12 @@ impl std::error::Error for TransportError {}
 
 pub trait HttpTransport {
     fn send(&self, request: HttpRequest) -> impl Future<Output = Result<HttpResponse, TransportError>>;
+
+    /// A GET whose body is read bit by bit, with range requests for seeking. Nothing is sent until it is read.
+    /// `None` for transports that can't.
+    fn open_media(&self, _url: &str, _headers: &[(String, String)]) -> Option<Box<dyn crate::audio::MediaBytes>> {
+        None
+    }
 }
 
 /// `application/x-www-form-urlencoded` serialization, as `URLSearchParams#toString` does it: everything except ASCII

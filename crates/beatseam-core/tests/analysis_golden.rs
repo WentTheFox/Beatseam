@@ -59,7 +59,7 @@ fn analysis_matches_the_typescript_on_every_signal() {
     for c in cases {
         let name = c["name"].as_str().unwrap();
         let sample_rate = c["sr"].as_u64().unwrap() as u32;
-        let audio = DecodedAudio { sample_rate, channel_data: c["channels"].as_array().unwrap().iter().map(build).collect() };
+        let audio = DecodedAudio { sample_rate, channel_data: c["channels"].as_array().unwrap().iter().map(build).collect(), stream: None };
 
         let mono = mix_to_mono(&audio);
         assert_eq!(mono.len(), c["monoLen"].as_u64().unwrap() as usize, "{name}: mono length");

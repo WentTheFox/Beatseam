@@ -579,6 +579,10 @@ live: folder setup and library scan, playback, pause/resume, track change while 
 restart. Still to do: the Discord binder, app update, Compose screenshot tests, a TalkBack pass, live checks of the
 media notification's buttons, lyrics and the sync gestures, sign-in and offline downloads against a server, and the
 release pipeline. Memory: whole tracks are decoded to PCM, so it runs to several hundred MB while playing.
+Playback streams: a track starts after the first two seconds are decoded, read over range requests (or from the file)
+while it plays. A seek past what has arrived starts a second request there, and the first stops when it reaches it
+(MP3 positions are guessed from the byte offset until then). Not yet: with "Keep played tracks" on the whole file is
+still fetched first.
 
 ### Phase 4: web
 

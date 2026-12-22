@@ -91,7 +91,7 @@ mod tests {
     }
 
     fn audio(channels: Vec<Vec<f32>>) -> DecodedAudio {
-        DecodedAudio { sample_rate: SR, channel_data: channels }
+        DecodedAudio { sample_rate: SR, channel_data: channels, stream: None }
     }
 
     fn secs(samples: usize) -> f64 {

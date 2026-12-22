@@ -4,6 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
+use beatseam_core::audio::MediaBytes;
 use beatseam_core::file_access::{CallOptions, DirectoryEntry, EntryKind, FileAccess, FileAccessError, FileRef, GrantedRoot, RootKind};
 
 struct Root {
@@ -128,6 +129,11 @@ impl FileAccess for StdFileAccess {
 
     async fn read_file_bytes(&self, file: &FileRef, _opts: CallOptions) -> Result<Vec<u8>, FileAccessError> {
         std::fs::read(self.path_of(file)?).map_err(|e| io_error(&file.relative_path, e))
+    }
+
+    async fn open_media(&self, file: &FileRef) -> Option<Box<dyn MediaBytes>> {
+        let file = std::fs::File::open(self.path_of(file).ok()?).ok()?;
+        Some(Box::new(file))
     }
 
     async fn read_file_text(&self, file: &FileRef, _opts: CallOptions) -> Result<String, FileAccessError> {

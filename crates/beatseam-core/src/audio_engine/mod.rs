@@ -36,6 +36,15 @@ pub trait SourceNode {
     fn set_rate(&self, value: f64);
     fn ramp_rate(&self, ramp: RampSpec) -> Result<(), EngineError>;
     fn stop(&self, when_seconds: Option<f64>);
+    /// How far into its audio the source is, for a source that can fall behind the clock (waiting for data).
+    /// `None`: it can't, and the position follows from the clock.
+    fn position_seconds(&self) -> Option<f64> {
+        None
+    }
+    /// Started, but silent for now because its data hasn't arrived.
+    fn is_buffering(&self) -> bool {
+        false
+    }
 }
 
 /// Structurally identical to the analysis module's `TrackAnalysis` - duplicated so the engine doesn't depend on analysis.
@@ -77,6 +86,12 @@ pub trait AudioEngine {
 
     /// Decodes an entire file to PCM. Callers slice the first/last-30s windows themselves.
     fn decode_file(&self, file: &FileRef) -> impl Future<Output = Result<Arc<DecodedAudio>, DecodeError>>;
+
+    /// Like [`decode_file`](Self::decode_file), but free to resolve as soon as playback can start, with the rest
+    /// still arriving. Only the duration and playback are then usable.
+    fn open_file(&self, file: &FileRef) -> impl Future<Output = Result<Arc<DecodedAudio>, DecodeError>> {
+        self.decode_file(file)
+    }
 
     /// Optional: resolves once `audio` holds real sample data usable for analysis, if it might not yet when
     /// [`decode_file`](Self::decode_file) resolves. Exists for engines (Windows) whose decode returns as soon as playback is

@@ -873,6 +873,11 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
         api.fetch_bytes(&api.stream_path_for_file_id(file_id), None, None).await.map_err(|e| FileAccessError::Io(e.to_string()))
     }
 
+    fn open_stream(&self, file_id: &str) -> Option<Box<dyn beatseam_core::audio::MediaBytes>> {
+        let api = self.get_api()?;
+        self.shared.transport.open_media(&api.url(&api.stream_path_for_file_id(file_id)), &api.auth_headers(&[]))
+    }
+
     async fn lyrics_for(&self, track_file_id: &str) -> Result<LyricsAnswer, FileAccessError> {
         Ok(match ServerMode::lyrics_for(self, track_file_id).await {
             Some(dto) => LyricsAnswer::Lyrics(lyrics_from_dto(&dto)),

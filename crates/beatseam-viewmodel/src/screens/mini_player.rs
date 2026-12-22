@@ -14,6 +14,8 @@ pub struct MiniPlayerModel {
     pub artist: Option<String>,
     pub art_uri: Option<String>,
     pub is_playing: bool,
+    /// Waiting for audio: the track is on its way, or has run out of what arrived.
+    pub is_loading: bool,
     pub position_seconds: f64,
     pub duration_seconds: f64,
     /// Clamped 0-1 progress fraction for the thin bar along the top edge.
@@ -42,9 +44,10 @@ pub fn build_mini_player(state: &AppState, live: &PlaylistPlayerState, extras: &
     let volume = state.persistence.state.volume;
     MiniPlayerModel {
         title: if display.current_name.is_empty() { "Nothing playing".to_owned() } else { display.current_name },
-        artist: display.current_artist,
+        artist: if display.is_loading { Some("Loading...".to_owned()) } else { display.current_artist },
         art_uri: display.outgoing_art_uri,
         is_playing,
+        is_loading: display.is_loading,
         position_seconds,
         duration_seconds,
         progress,

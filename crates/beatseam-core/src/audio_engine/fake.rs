@@ -68,7 +68,7 @@ pub const FAKE_SAMPLE_RATE: u32 = 100;
 
 /// A decoded buffer of the given length at [`FAKE_SAMPLE_RATE`].
 pub fn fake_audio(duration_seconds: f64) -> Arc<DecodedAudio> {
-    Arc::new(DecodedAudio { sample_rate: FAKE_SAMPLE_RATE, channel_data: vec![vec![0.0; (duration_seconds * f64::from(FAKE_SAMPLE_RATE)).round() as usize]; 2] })
+    Arc::new(DecodedAudio { sample_rate: FAKE_SAMPLE_RATE, channel_data: vec![vec![0.0; (duration_seconds * f64::from(FAKE_SAMPLE_RATE)).round() as usize]; 2], stream: None })
 }
 
 impl Default for FakeEngine {
