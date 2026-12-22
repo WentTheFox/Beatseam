@@ -1,0 +1,28 @@
+[package]
+name = "beatseam-ffi"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "UniFFI bindings over the shared host and view models, for the Compose app in apps/android."
+
+[lib]
+name = "beatseam_ffi"
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+uniffi = "0.32"
+beatseam-host = { path = "../beatseam-host" }
+platform-desktop = { path = "../platform-desktop" }
+beatseam-viewmodel = { path = "../beatseam-viewmodel", features = ["uniffi"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"

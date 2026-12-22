@@ -30,6 +30,7 @@ COPY apps/web/package.json apps/web/package.json
 COPY apps/server/package.json apps/server/package.json
 COPY apps/mobile/package.json apps/mobile/package.json
 COPY packages/api/package.json packages/api/package.json
+COPY packages/conformance/package.json packages/conformance/package.json
 COPY packages/core/package.json packages/core/package.json
 COPY packages/ui/package.json packages/ui/package.json
 # --filter scopes this to @beatseam/web + @beatseam/server and their actual

@@ -9,6 +9,7 @@
     "start": "node dist/main.js",
     "typecheck": "prisma generate && tsc --noEmit",
     "test": "vitest run",
+    "test:conformance:rust": "vitest run --config vitest.rust.config.ts",
     "generate": "prisma generate",
     "dev": "tsup --watch --onSuccess \"node dist/main.js\"",
     "migrate": "prisma migrate deploy"
@@ -37,6 +38,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@beatseam/conformance": "workspace:*",
     "@nestjs/testing": "^11.2.7",
     "@swc/core": "^1.16.18",
     "@types/express": "^5.0.0",

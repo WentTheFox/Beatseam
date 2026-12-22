@@ -1,0 +1,20 @@
+[package]
+name = "beatseam-core"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Platform-independent Beatseam logic: no UI toolkit, no platform crates, no async runtime."
+
+[dependencies]
+uniffi = { version = "0.32", optional = true }
+futures-util = { version = "0.3", default-features = false, features = ["alloc", "async-await-macro"] }
+serde_json = "1"
+# `std::time` on native; the browser's clocks on wasm, where `std`'s panic.
+web-time = "1"
+
+
+[features]
+# Exports the view-model-facing types to the Compose app (crates/beatseam-ffi).
+uniffi = ["dep:uniffi"]
+# Exposes the deterministic single-threaded test executor to other crates' tests.
+test-support = []

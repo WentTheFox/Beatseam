@@ -1,0 +1,12 @@
+[package]
+name = "beatseam-fixtures"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Deterministic app states and seeded libraries for tests and visual parity, built on beatseam-viewmodel."
+
+[dependencies]
+beatseam-core = { path = "../beatseam-core" }
+beatseam-app = { path = "../beatseam-app" }
+beatseam-server-mode = { path = "../beatseam-server-mode" }
+beatseam-viewmodel = { path = "../beatseam-viewmodel" }
