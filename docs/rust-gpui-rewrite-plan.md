@@ -614,6 +614,7 @@ auto-advance, artwork, settings, and a phone-sized window. Done and still to do:
 - (done) The lyrics sync screen (`beatseam-web-ui/src/lyrics_sync.rs`), by click or keyboard with the desktop app's
   keys. No swipe gestures yet, so a touch screen only has the buttons.
 - (done) Choosing a track's lyrics file from the server's (`lyrics_picker.rs`; the model is in `beatseam-viewmodel`).
+- (done) Naming, renaming and deleting your own playlists (`playlist_dialog.rs`). Android has the same dialogs.
 - Offline downloads.
 - (done) Media Session: play/pause, previous/next and seeking from the system's media controls, shown with title and
   artist (`platform-web/js/media.js`; the command types are shared with the desktop app in `beatseam-core`). No artwork
