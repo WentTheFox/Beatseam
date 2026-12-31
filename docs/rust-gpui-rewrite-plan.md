@@ -621,7 +621,8 @@ auto-advance, artwork, settings, and a phone-sized window. Done and still to do:
   yet, and a page that plays through Web Audio alone may not get the browser's own widget.
 - Keyboard shortcuts, drag and drop.
 - Visual parity suite and screen reader pass (NVDA or VoiceOver); neither has been run.
-- Building it in CI and into the server image.
+- (done) Building it in CI (the `web` job in `rust.yml`).
+- Building it into the server image.
 - Chromium and Safari are untested.
 
 ### Phase 5: retire TypeScript
