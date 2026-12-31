@@ -70,6 +70,14 @@ pub fn routes(route: &mut Router) {
     route.get("/scan/failures", scanner_handlers::failures).middleware(AuthGuard::admin());
     route.post("/scan/retry", scanner_handlers::retry).middleware(AuthGuard::admin());
 
+    use crate::lastfm::handlers as lastfm;
+    route.get("/lastfm", lastfm::status).middleware(device_guard());
+    route.post("/lastfm/connect", lastfm::connect).middleware(device_guard());
+    route.post("/lastfm/complete", lastfm::complete).middleware(device_guard());
+    route.delete("/lastfm", lastfm::disconnect).middleware(device_guard());
+    route.post("/lastfm/now-playing", lastfm::now_playing).middleware(device_guard());
+    route.post("/lastfm/scrobbles", lastfm::scrobbles).middleware(device_guard());
+
     route.post("/mutations", crate::userdata::handlers::apply).middleware(device_guard());
     route.get("/sync/changes", crate::sync::handlers::changes).middleware(device_guard());
     route.get("/sync/snapshot", crate::sync::handlers::snapshot).middleware(device_guard());

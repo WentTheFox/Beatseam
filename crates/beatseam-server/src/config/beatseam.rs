@@ -42,6 +42,14 @@ pub struct BeatseamConfig {
     /// Secret key material for sealing TOTP secrets and Last.fm session keys.
     #[env("BEATSEAM_SECRET_KEY")]
     pub secret_key: Option<String>,
+    /// Your own Last.fm API application, instead of Beatseam's shared one.
+    #[env("BEATSEAM_LASTFM_API_KEY")]
+    pub lastfm_api_key: Option<String>,
+    #[env("BEATSEAM_LASTFM_API_SECRET")]
+    pub lastfm_api_secret: Option<String>,
+    /// Test hook: a stand-in for Last.fm's API. Only read by a `test-hooks` build.
+    #[env("BEATSEAM_TEST_LASTFM_URL")]
+    pub test_lastfm_url: Option<String>,
     /// Test hook: basenames whose audio analysis should fail with `analysis failed (test hook)`.
     #[env("BEATSEAM_TEST_FAIL_ANALYSIS", separator = ",", default = vec![])]
     pub test_fail_analysis: Vec<String>,

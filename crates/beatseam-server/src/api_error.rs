@@ -28,6 +28,15 @@ pub enum ApiFailure {
     #[error("{message}")]
     #[status(429)]
     TooManyRequests { message: String },
+    #[error("{message}")]
+    #[status(400)]
+    NoPendingConnect { message: String },
+    #[error("{message}")]
+    #[status(422)]
+    LastFmRejected { message: String, lastfm_code: i64 },
+    #[error("{message}")]
+    #[status(502)]
+    LastFmUnreachable { message: String },
 }
 
 impl ApiFailure {
@@ -71,10 +80,16 @@ impl ApiFailure {
         let (message, code) = match self {
             Self::BadRequest { message } | Self::Unauthorized { message } | Self::NotFound { message } | Self::TooManyRequests { message } => (message, None),
             Self::Forbidden { message, code } | Self::Conflict { message, code } | Self::Gone { message, code } => (message, *code),
+            Self::NoPendingConnect { message } => (message, Some("no_pending_connect")),
+            Self::LastFmRejected { message, .. } => (message, Some("lastfm_rejected")),
+            Self::LastFmUnreachable { message } => (message, Some("lastfm_unreachable")),
         };
         let mut body = json!({ "statusCode": status.as_u16(), "message": message });
         if let Some(code) = code {
             body["code"] = Value::from(code);
+        }
+        if let Self::LastFmRejected { lastfm_code, .. } = self {
+            body["lastFmCode"] = Value::from(*lastfm_code);
         }
         body
     }

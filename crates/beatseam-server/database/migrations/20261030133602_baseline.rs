@@ -1,6 +1,6 @@
-// The shared Beatseam schema is created by the existing Prisma migrations (apps/server/prisma/migrations),
-// and this no-op handover migration only records that this app now owns its migrations. The Prisma
-// `_prisma_migrations` table is left untouched so rolling back to the TS image keeps working.
-pub async fn migrate(_tx: &mut laravel::db::Transaction<'_>) -> laravel::Result<()> {
-    Ok(())
+// The schema is the one `apps/server`'s Prisma migrations build. A database that server ran already has it, and
+// this changes nothing; a new one gets it here. Either way Prisma's history stays true, so rolling back to the
+// TypeScript image keeps working.
+pub async fn migrate(tx: &mut laravel::db::Transaction<'_>) -> laravel::Result<()> {
+    crate::prisma::apply(tx).await
 }

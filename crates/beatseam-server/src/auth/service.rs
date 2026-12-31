@@ -168,6 +168,11 @@ impl AuthService {
         Self { config, secret_box, failures, generated_setup_token: Mutex::new(None) }
     }
 
+    /// Seals what is kept for a user and must not be readable from a copy of the database.
+    pub fn secret_box(&self) -> &SecretBox {
+        &self.secret_box
+    }
+
     pub fn config(&self) -> &AuthConfig {
         &self.config
     }

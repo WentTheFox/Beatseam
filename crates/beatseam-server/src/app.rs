@@ -33,10 +33,16 @@ pub fn configure() -> ApplicationBuilder {
                 .remove::<ConvertEmptyStringsToNull>()
                 .trust_hosts(["*"])
                 .append(Hardening);
+            if let Ok(setting) = std::env::var("BEATSEAM_TRUST_PROXY")
+                && let Err(error) = middleware.try_trust_proxies(crate::proxies::trusted(&setting))
+            {
+                tracing::warn!("BEATSEAM_TRUST_PROXY: trusting no proxies: {error}");
+            }
         });
 
     crate::auth::configure(builder)
         .with_services(|app| {
+            app.singleton(async |app| Ok(crate::lastfm::client::LastFm::new(app.config().section::<crate::config::BeatseamConfig>())));
             app.singleton(async |app| {
                 let config = app.config();
                 let beatseam = config.section::<crate::config::BeatseamConfig>();
@@ -60,6 +66,10 @@ pub fn configure() -> ApplicationBuilder {
             });
         })
         .booted(async |app| {
+            // A migration runs before the tables the rest of this needs exist, and exits as soon as it is done.
+            if std::env::args().nth(1).is_some_and(|command| command.starts_with("migrate")) {
+                return Ok(());
+            }
             let auth = app.resolve::<AuthService>().await?;
             auth.bootstrap().await;
             let scanner = app.resolve::<crate::scanner::service::ScannerService>().await?;

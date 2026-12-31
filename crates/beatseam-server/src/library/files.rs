@@ -133,11 +133,13 @@ impl FileAccess for ServerFileAccess {
             } else if file_type.is_file() {
                 let metadata = tokio::fs::metadata(child.path()).await.map_err(|error| FileAccessError::Io(error.to_string()))?;
                 let size_bytes = metadata.len();
+                // Node's `mtimeMs`, fraction and all, to the bit: the TypeScript server stored these, and a file whose time
+                // differs at all is processed again.
                 let last_modified_ms = metadata
                     .modified()
                     .ok()
                     .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|duration| duration.as_millis() as f64)
+                    .map(|since| since.as_secs() as f64 * 1e3 + f64::from(since.subsec_nanos()) / 1e6)
                     .unwrap_or(0.0);
                 let file = FileRef {
                     id: format!("{root_id}:{child_relative_path}"),
