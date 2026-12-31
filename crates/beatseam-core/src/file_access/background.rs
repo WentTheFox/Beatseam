@@ -1,5 +1,5 @@
-use crate::audio::MediaBytes;
 use super::types::{CallOptions, DirectoryEntry, FileAccess, FileAccessError, FileRef, GrantedRoot, LyricsAnswer, RootKind};
+use crate::audio::MediaBytes;
 
 /// Wraps a [`FileAccess`] so every read call is marked "may not prompt" - for background/idle-scheduled passes (lyrics
 /// matching) that have no user gesture behind them to call `requestPermission()` from; see
@@ -34,7 +34,12 @@ impl<F: FileAccess> FileAccess for BackgroundFileAccess<F> {
         self.inner.revoke_root(root_id)
     }
 
-    fn list_directory(&self, root_id: &str, relative_path: Option<&str>, _opts: CallOptions) -> impl Future<Output = Result<Vec<DirectoryEntry>, FileAccessError>> {
+    fn list_directory(
+        &self,
+        root_id: &str,
+        relative_path: Option<&str>,
+        _opts: CallOptions,
+    ) -> impl Future<Output = Result<Vec<DirectoryEntry>, FileAccessError>> {
         self.inner.list_directory(root_id, relative_path, CallOptions::BACKGROUND)
     }
 

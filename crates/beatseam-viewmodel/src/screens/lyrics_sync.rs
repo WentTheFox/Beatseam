@@ -38,16 +38,56 @@ pub struct LegendItem {
 pub fn legend_for(modality: SyncInputModality) -> Vec<LegendItem> {
     match modality {
         SyncInputModality::Keyboard => vec![
-            LegendItem { key: "mark", icon: Icon::KeyboardReturn, label: "mark", description: "Press Enter or Space to mark the current line at the current playback position and move to the next one." },
-            LegendItem { key: "break", icon: Icon::ArrowDownBold, label: "break", description: "Press \u{2193} to insert a timed break here, for an instrumental gap worth marking." },
-            LegendItem { key: "back", icon: Icon::ArrowUpBold, label: "back", description: "Press \u{2191} to go back to the previous line and clear its mark." },
-            LegendItem { key: "skip", icon: Icon::Backspace, label: "skip", description: "Press Delete or Backspace to drop this line entirely, without timing it. \u{2190} and \u{2192} seek the track instead." },
+            LegendItem {
+                key: "mark",
+                icon: Icon::KeyboardReturn,
+                label: "mark",
+                description: "Press Enter or Space to mark the current line at the current playback position and move to the next one.",
+            },
+            LegendItem {
+                key: "break",
+                icon: Icon::ArrowDownBold,
+                label: "break",
+                description: "Press \u{2193} to insert a timed break here, for an instrumental gap worth marking.",
+            },
+            LegendItem {
+                key: "back",
+                icon: Icon::ArrowUpBold,
+                label: "back",
+                description: "Press \u{2191} to go back to the previous line and clear its mark.",
+            },
+            LegendItem {
+                key: "skip",
+                icon: Icon::Backspace,
+                label: "skip",
+                description: "Press Delete or Backspace to drop this line entirely, without timing it. \u{2190} and \u{2192} seek the track instead.",
+            },
         ],
         SyncInputModality::Touch => vec![
-            LegendItem { key: "mark", icon: Icon::GestureTap, label: "mark", description: "Tap anywhere in the lyrics area to mark the current line at the current playback position and move to the next one." },
-            LegendItem { key: "break", icon: Icon::GestureSwipeUp, label: "break", description: "Swipe up to insert a timed break here, for an instrumental gap worth marking." },
-            LegendItem { key: "back", icon: Icon::GestureSwipeDown, label: "back", description: "Swipe down to go back to the previous line and clear its mark." },
-            LegendItem { key: "skip", icon: Icon::GestureSwipeHorizontal, label: "skip", description: "Swipe left or right to drop this line entirely, without timing it." },
+            LegendItem {
+                key: "mark",
+                icon: Icon::GestureTap,
+                label: "mark",
+                description: "Tap anywhere in the lyrics area to mark the current line at the current playback position and move to the next one.",
+            },
+            LegendItem {
+                key: "break",
+                icon: Icon::GestureSwipeUp,
+                label: "break",
+                description: "Swipe up to insert a timed break here, for an instrumental gap worth marking.",
+            },
+            LegendItem {
+                key: "back",
+                icon: Icon::GestureSwipeDown,
+                label: "back",
+                description: "Swipe down to go back to the previous line and clear its mark.",
+            },
+            LegendItem {
+                key: "skip",
+                icon: Icon::GestureSwipeHorizontal,
+                label: "skip",
+                description: "Swipe left or right to drop this line entirely, without timing it.",
+            },
         ],
     }
 }

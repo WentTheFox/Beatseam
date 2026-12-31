@@ -5,23 +5,23 @@
 pub mod audio;
 pub mod covers;
 pub mod discord;
+pub mod files;
 pub mod media;
 #[cfg(not(target_os = "android"))]
 pub mod media_controls;
-pub mod offload;
-pub mod files;
 pub mod offline;
+pub mod offload;
 pub mod roots;
 pub mod secrets;
 pub mod transport;
 
-pub use covers::ImageCoverResizer;
 pub use audio::{CpalOutput, default_output_format};
+pub use beatseam_core::tasks::{LocalRuntime, SharedRuntime};
+pub use covers::ImageCoverResizer;
 pub use discord::DiscordPresence;
 pub use files::SharedStdFileAccess;
 pub use offline::FsOfflineBackend;
 pub use roots::PersistentRoots;
-pub use beatseam_core::tasks::{LocalRuntime, SharedRuntime};
 pub use secrets::FileSecretStore;
 pub use transport::UreqTransport;
 

@@ -70,7 +70,16 @@ impl NotificationsState {
     pub fn progress_upserted(&mut self, entry: ProgressUpsert, now: u64) {
         let index = self.items.iter().position(|n| n.id == entry.id);
         let created_at = index.map_or(now, |i| self.items[i].created_at);
-        let next = NotificationEntry { id: entry.id, kind: NotificationKind::Progress, title: entry.title, detail: entry.detail, created_at, progress: entry.progress, action_label: entry.action_label, status: entry.status };
+        let next = NotificationEntry {
+            id: entry.id,
+            kind: NotificationKind::Progress,
+            title: entry.title,
+            detail: entry.detail,
+            created_at,
+            progress: entry.progress,
+            action_label: entry.action_label,
+            status: entry.status,
+        };
         match index {
             Some(i) => self.items[i] = next,
             None => self.items.insert(0, next),
@@ -87,7 +96,16 @@ impl NotificationsState {
 
     /// An error entry for `title`/`detail`, newest first. `id` should be unique (see [`random_id`](beatseam_server_mode::random_id)).
     pub fn add_error(&mut self, id: String, title: &str, detail: Option<&str>, now: u64) {
-        self.error_added(NotificationEntry { id, kind: NotificationKind::Error, title: title.to_owned(), detail: detail.map(str::to_owned), created_at: now, progress: None, action_label: None, status: None });
+        self.error_added(NotificationEntry {
+            id,
+            kind: NotificationKind::Error,
+            title: title.to_owned(),
+            detail: detail.map(str::to_owned),
+            created_at: now,
+            progress: None,
+            action_label: None,
+            status: None,
+        });
     }
 }
 
@@ -129,7 +147,14 @@ mod tests {
     use super::*;
 
     fn upsert(id: &str, title: &str, current: u64) -> ProgressUpsert {
-        ProgressUpsert { id: id.into(), title: title.into(), detail: None, progress: Some(NotificationProgress { current, total: 10, done: false }), action_label: None, status: None }
+        ProgressUpsert {
+            id: id.into(),
+            title: title.into(),
+            detail: None,
+            progress: Some(NotificationProgress { current, total: 10, done: false }),
+            action_label: None,
+            status: None,
+        }
     }
 
     #[test]

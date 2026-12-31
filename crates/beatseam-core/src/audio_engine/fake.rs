@@ -68,7 +68,11 @@ pub const FAKE_SAMPLE_RATE: u32 = 100;
 
 /// A decoded buffer of the given length at [`FAKE_SAMPLE_RATE`].
 pub fn fake_audio(duration_seconds: f64) -> Arc<DecodedAudio> {
-    Arc::new(DecodedAudio { sample_rate: FAKE_SAMPLE_RATE, channel_data: vec![vec![0.0; (duration_seconds * f64::from(FAKE_SAMPLE_RATE)).round() as usize]; 2], stream: None })
+    Arc::new(DecodedAudio {
+        sample_rate: FAKE_SAMPLE_RATE,
+        channel_data: vec![vec![0.0; (duration_seconds * f64::from(FAKE_SAMPLE_RATE)).round() as usize]; 2],
+        stream: None,
+    })
 }
 
 impl Default for FakeEngine {
@@ -155,9 +159,15 @@ impl SourceNode for FakeSource {
 
     fn ramp_gain_curve(&self, values: &[f64], at_time_seconds: f64, duration_seconds: f64) -> Result<(), EngineError> {
         if self.state.fail_ramp_gain_curve.get() || (self.state.fail_incoming_ramp_gain_curve.get() && self.id != "source-0") {
-            return Err(EngineError("NotSupportedError: Cannot schedule event of type SetValueAtTime because it conflicts with an existing curve event".into()));
+            return Err(EngineError(
+                "NotSupportedError: Cannot schedule event of type SetValueAtTime because it conflicts with an existing curve event".into(),
+            ));
         }
-        self.state.gain_curves_by_source_id.borrow_mut().entry(self.id.clone()).or_default().push(GainCurve { values: values.to_vec(), at_time_seconds, duration_seconds });
+        self.state.gain_curves_by_source_id.borrow_mut().entry(self.id.clone()).or_default().push(GainCurve {
+            values: values.to_vec(),
+            at_time_seconds,
+            duration_seconds,
+        });
         Ok(())
     }
 

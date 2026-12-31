@@ -32,7 +32,12 @@ impl Default for LoadRootLibraryOptions {
 ///
 /// Shared so the per-root logic can't drift between apps, and so the startup restore path can load just the one root it
 /// needs to resume playback without pulling in every other granted root first.
-pub async fn load_root_library<F: FileAccess, S: LibraryStore>(file_access: &F, store: &S, root: GrantedRoot, options: LoadRootLibraryOptions) -> Result<LoadedRoot, LibraryError> {
+pub async fn load_root_library<F: FileAccess, S: LibraryStore>(
+    file_access: &F,
+    store: &S,
+    root: GrantedRoot,
+    options: LoadRootLibraryOptions,
+) -> Result<LoadedRoot, LibraryError> {
     let mut playlists = store.list_playlists(&root.id).await?;
     let mut tracks = store.list_tracks(&root.id).await?;
     if playlists.is_empty() && tracks.is_empty() && options.scan_if_empty {
@@ -66,7 +71,15 @@ mod tests {
     #[test]
     fn does_not_scan_when_the_store_already_has_data_for_the_root() {
         let store = MemoryLibraryStore::new();
-        block_on(store.upsert_track(TrackRecord { file_id: "Old".into(), root_id: "r".into(), relative_path: "Old".into(), size_bytes: 1, last_modified_ms: 0.0, missing: false })).unwrap();
+        block_on(store.upsert_track(TrackRecord {
+            file_id: "Old".into(),
+            root_id: "r".into(),
+            relative_path: "Old".into(),
+            size_bytes: 1,
+            last_modified_ms: 0.0,
+            missing: false,
+        }))
+        .unwrap();
         let loaded = block_on(load_root_library(&fa(), &store, GrantedRoot::new("r", "R"), Default::default())).unwrap();
         assert_eq!(loaded.tracks_by_id.keys().collect::<Vec<_>>(), ["Old"]);
         assert!(loaded.playlists.is_empty());

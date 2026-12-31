@@ -89,7 +89,13 @@ impl ScanCoordinator {
     /// anywhere else its name could be looked up.
     // The lock is released (`drop(state)`) before the await; clippy can't see that through the early return.
     #[allow(clippy::await_holding_lock)]
-    pub async fn scan_root_coordinated<F: FileAccess, S: LibraryStore>(&self, file_access: &F, store: &S, root_id: &str, display_name: Option<&str>) -> Result<ScanResult, LibraryError> {
+    pub async fn scan_root_coordinated<F: FileAccess, S: LibraryStore>(
+        &self,
+        file_access: &F,
+        store: &S,
+        root_id: &str,
+        display_name: Option<&str>,
+    ) -> Result<ScanResult, LibraryError> {
         let (abort, done, result, listeners) = {
             let mut state = self.state.lock().unwrap();
             if let Some(existing) = state.active.get(root_id) {
@@ -113,7 +119,9 @@ impl ScanCoordinator {
         let _end = ActiveEnd { coordinator: self.clone(), root_id: root_id.to_owned(), done };
 
         let on_cancel = abort.clone();
-        let options = TaskOptions::new(format!("scanning-{root_id}"), format!("Scanning \"{}\"", display_name.unwrap_or(root_id)), TaskPriority::Foreground).cancel(move || on_cancel.abort()).signal(abort.signal());
+        let options = TaskOptions::new(format!("scanning-{root_id}"), format!("Scanning \"{}\"", display_name.unwrap_or(root_id)), TaskPriority::Foreground)
+            .cancel(move || on_cancel.abort())
+            .signal(abort.signal());
         let signal = abort.signal();
         let outcome = self
             .queue
@@ -338,7 +346,10 @@ mod tests {
         pool.run_until_stalled();
         let tasks = queue.tasks();
         assert_eq!(tasks.len(), 1);
-        assert_eq!((tasks[0].id.as_str(), tasks[0].label.as_str(), tasks[0].priority, tasks[0].state), ("scanning-root-1", "Scanning \"My Music\"", TaskPriority::Foreground, TaskState::Running));
+        assert_eq!(
+            (tasks[0].id.as_str(), tasks[0].label.as_str(), tasks[0].priority, tasks[0].state),
+            ("scanning-root-1", "Scanning \"My Music\"", TaskPriority::Foreground, TaskState::Running)
+        );
         assert!(tasks[0].cancel.is_some());
 
         (tasks[0].cancel.as_ref().unwrap())(); // the Cancel button
@@ -362,7 +373,9 @@ mod tests {
 
     #[test]
     fn describes_progress_for_the_task_queue() {
-        let p = |phase, folders, files, current, total| describe_scan_progress(&ScanProgress { phase, folders_listed: folders, files_found: files, current, total });
+        let p = |phase, folders, files, current, total| {
+            describe_scan_progress(&ScanProgress { phase, folders_listed: folders, files_found: files, current, total })
+        };
         assert_eq!(p(ScanPhase::Listing, 1, 12, 0, 0), TaskProgress { detail: "12 files in 1 folder".into(), current: 0, total: 0 });
         assert_eq!(p(ScanPhase::Listing, 3, 12, 0, 0).detail, "12 files in 3 folders");
         assert_eq!(p(ScanPhase::Playlists, 3, 12, 2, 5), TaskProgress { detail: "reading playlists".into(), current: 2, total: 5 });

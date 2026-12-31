@@ -53,7 +53,9 @@ impl HttpTransport for Net {
             gate.wait().await;
         }
         let mut routes = self.0.routes.borrow_mut();
-        let Some((_, replies)) = routes.iter_mut().find(|(f, _)| request.url.contains(f.as_str())) else { return Ok(HttpResponse::new(404, r#"{"message":"no route"}"#)) };
+        let Some((_, replies)) = routes.iter_mut().find(|(f, _)| request.url.contains(f.as_str())) else {
+            return Ok(HttpResponse::new(404, r#"{"message":"no route"}"#));
+        };
         let (status, body) = if replies.len() > 1 { replies.pop_front().unwrap() } else { replies.front().cloned().unwrap() };
         Ok(HttpResponse::new(status, body))
     }
@@ -93,7 +95,9 @@ impl SecretStore for Vault {
 }
 
 fn me(name: &str, role: &str) -> String {
-    format!(r#"{{"id":"u1","username":"u","displayName":"{name}","role":"{role}","enrolled":true,"hasPassword":true,"totpEnabled":false,"passkeys":[],"recoveryCodesRemaining":0,"authenticatedAtMs":null,"freshUntilMs":null,"serverTimeMs":1,"via":"device"}}"#)
+    format!(
+        r#"{{"id":"u1","username":"u","displayName":"{name}","role":"{role}","enrolled":true,"hasPassword":true,"totpEnabled":false,"passkeys":[],"recoveryCodesRemaining":0,"authenticatedAtMs":null,"freshUntilMs":null,"serverTimeMs":1,"via":"device"}}"#
+    )
 }
 
 fn track_json(path: &str, title: &str) -> String {
@@ -109,11 +113,20 @@ fn roots_json() -> &'static str {
 }
 
 fn snapshot_json(entities: &[String], cursor: &str, next: Option<&str>) -> String {
-    format!(r#"{{"entities":[{}],"next":{},"cursor":"{cursor}","roots":{}}}"#, entities.join(","), next.map_or("null".into(), |n| format!("\"{n}\"")), roots_json())
+    format!(
+        r#"{{"entities":[{}],"next":{},"cursor":"{cursor}","roots":{}}}"#,
+        entities.join(","),
+        next.map_or("null".into(), |n| format!("\"{n}\"")),
+        roots_json()
+    )
 }
 
 fn changes_json(changes: &[String], cursor: &str, has_more: bool, tracks: u64, playlists: u64) -> String {
-    format!(r#"{{"changes":[{}],"cursor":"{cursor}","hasMore":{has_more},"roots":{},"totals":{{"tracks":{tracks},"playlists":{playlists}}}}}"#, changes.join(","), roots_json())
+    format!(
+        r#"{{"changes":[{}],"cursor":"{cursor}","hasMore":{has_more},"roots":{},"totals":{{"tracks":{tracks},"playlists":{playlists}}}}}"#,
+        changes.join(","),
+        roots_json()
+    )
 }
 
 type Mode = ServerMode<MemoryLibraryStore, Net, TestRuntime, Vault>;
@@ -187,7 +200,10 @@ impl Fixture {
 
     /// Signs in through the device-code flow against scripted answers.
     fn sign_in(&self) {
-        self.net.route("/auth/device/code", &[(200, r#"{"deviceCode":"dc","userCode":"ABCD","verificationUri":"https://music.example.com/device","expiresInSeconds":600}"#)]);
+        self.net.route(
+            "/auth/device/code",
+            &[(200, r#"{"deviceCode":"dc","userCode":"ABCD","verificationUri":"https://music.example.com/device","expiresInSeconds":600}"#)],
+        );
         let wait = format!(r#"{{"status":"approved","token":"tok","me":{}}}"#, me("Ada", "ADMIN"));
         self.net.route("/auth/device/wait", &[(200, &wait)]);
         let m = self.mode.clone();
@@ -229,7 +245,13 @@ fn a_fresh_install_is_signed_out_with_a_stable_device_id() {
     let again = f.reopen();
     assert_eq!(f.setting("serverMode.deviceId").unwrap(), first, "kept");
     assert!(!again.is_active());
-    assert_eq!(f.run({ let m = f.mode.clone(); async move { m.sync().await } }), SyncOutcome { kind: SyncKind::Inactive, changed: false });
+    assert_eq!(
+        f.run({
+            let m = f.mode.clone();
+            async move { m.sync().await }
+        }),
+        SyncOutcome { kind: SyncKind::Inactive, changed: false }
+    );
 }
 
 #[test]
@@ -245,7 +267,10 @@ fn signing_in_with_a_device_code_saves_the_server_and_the_token_and_activates() 
     assert!(matches!(result, Ok(DeviceSignInResult::SignedIn { .. })));
     assert!(matches!(progress.borrow()[0], beatseam_api::client::DeviceSignInProgress::Code { .. }));
     let status = f.mode.get_status();
-    assert_eq!((status.active, status.url.as_str(), status.user_name.as_deref(), status.is_admin), (true, "https://music.example.com", Some("Ada"), Some(true)));
+    assert_eq!(
+        (status.active, status.url.as_str(), status.user_name.as_deref(), status.is_admin),
+        (true, "https://music.example.com", Some("Ada"), Some(true))
+    );
     assert!(f.net.requests_to("/auth/device/code")[0].as_deref().unwrap().contains("Test Phone"), "the device is named");
     let saved = f.setting("serverMode.config").unwrap();
     assert!(saved.contains(r#""role":"ADMIN""#) && !saved.contains("tok\""), "the token is not in the settings: {saved}");
@@ -277,7 +302,10 @@ fn a_denied_sign_in_changes_nothing() {
 fn the_first_sync_takes_a_snapshot_page_by_page_keeping_only_library_roots() {
     let f = fixture();
     f.sign_in();
-    f.net.route("/sync/snapshot", &[(200, &snapshot_json(&[track_json("a.mp3", "A")], "c1", Some("page2"))), (200, &snapshot_json(&[track_json("b.mp3", "B")], "ignored", None))]);
+    f.net.route(
+        "/sync/snapshot",
+        &[(200, &snapshot_json(&[track_json("a.mp3", "A")], "c1", Some("page2"))), (200, &snapshot_json(&[track_json("b.mp3", "B")], "ignored", None))],
+    );
     f.net.route("/mutations", &[(200, r#"{"results":[]}"#)]);
     let outcome = f.sync();
     assert_eq!(outcome, SyncOutcome { kind: SyncKind::Snapshot, changed: true });
@@ -489,7 +517,8 @@ fn no_lyrics_is_remembered_too_and_lyrics_become_the_apps_parsed_shape() {
     f.net.route("/lyrics", &[(404, r#"{"message":"none"}"#)]);
     let m = f.mode.clone();
     assert_eq!(f.run(async move { m.lyrics_for("a.mp3").await }), None);
-    let dto: beatseam_api::LyricsDto = serde_json::from_str(r#"{"synced":true,"tags":{"ar":"X"},"lines":[{"timeSeconds":1,"text":"Hi","translation":"Salut"}]}"#).unwrap();
+    let dto: beatseam_api::LyricsDto =
+        serde_json::from_str(r#"{"synced":true,"tags":{"ar":"X"},"lines":[{"timeSeconds":1,"text":"Hi","translation":"Salut"}]}"#).unwrap();
     let parsed = lyrics_from_dto(&dto);
     assert_eq!((parsed.synced, parsed.lines[0].translation.as_deref(), parsed.lines[0].time_seconds), (true, Some("Salut"), Some(1.0)));
 }

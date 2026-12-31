@@ -28,16 +28,9 @@ impl SecretBox {
         let cipher = Aes256Gcm::new_from_slice(&self.key).expect("valid key");
         let mut iv = [0u8; 12];
         OsRng.fill_bytes(&mut iv);
-        let encrypted = cipher
-            .encrypt(Nonce::from_slice(&iv), plaintext.as_bytes())
-            .expect("encryption succeeds");
+        let encrypted = cipher.encrypt(Nonce::from_slice(&iv), plaintext.as_bytes()).expect("encryption succeeds");
         let (ciphertext, tag) = encrypted.split_at(encrypted.len() - 16);
-        format!(
-            "{VERSION}.{}.{}.{}",
-            base64_url_encode(&iv),
-            base64_url_encode(tag),
-            base64_url_encode(ciphertext)
-        )
+        format!("{VERSION}.{}.{}.{}", base64_url_encode(&iv), base64_url_encode(tag), base64_url_encode(ciphertext))
     }
 
     pub fn open(&self, sealed: &str) -> Result<String, String> {
@@ -57,9 +50,7 @@ impl SecretBox {
         let mut combined = ciphertext;
         combined.extend_from_slice(&tag);
         let cipher = Aes256Gcm::new_from_slice(&self.key).expect("valid key");
-        let plaintext = cipher
-            .decrypt(Nonce::from_slice(&iv), combined.as_slice())
-            .map_err(|_| "Unrecognised sealed value".to_owned())?;
+        let plaintext = cipher.decrypt(Nonce::from_slice(&iv), combined.as_slice()).map_err(|_| "Unrecognised sealed value".to_owned())?;
         String::from_utf8(plaintext).map_err(|error| error.to_string())
     }
 }

@@ -22,7 +22,13 @@ pub struct AnalyzeProgress<'a> {
 /// Analysis failures (corrupt/unreadable file, decode error) are caught per track and reported through `on_progress` rather
 /// than aborting the whole run - one bad file shouldn't block analyzing the rest of the library. A failure of the store itself
 /// is returned. `now_ms` stamps new results.
-pub async fn analyze_library<E: AudioEngine, S: LibraryStore>(engine: &E, store: &S, tracks: &[TrackRecord], now_ms: f64, mut on_progress: Option<&mut dyn FnMut(AnalyzeProgress<'_>)>) -> Result<(), StoreError> {
+pub async fn analyze_library<E: AudioEngine, S: LibraryStore>(
+    engine: &E,
+    store: &S,
+    tracks: &[TrackRecord],
+    now_ms: f64,
+    mut on_progress: Option<&mut dyn FnMut(AnalyzeProgress<'_>)>,
+) -> Result<(), StoreError> {
     for (index, track) in tracks.iter().enumerate() {
         let file = track_to_file_ref(track);
         let existing = store.get_analysis(&track.file_id).await?;
@@ -67,7 +73,15 @@ mod tests {
     #[test]
     fn analyzes_new_tracks_skips_fresh_ones_and_reports_each() {
         let (engine, store) = (FakeEngine::default(), MemoryLibraryStore::new());
-        block_on(store.put_analysis(AnalysisResult { file_id: "fresh".into(), normalization_gain: 0.5, analyzed_at_ms: 1.0, size_bytes: 10, last_modified_ms: 1.0, algorithm_version: ANALYSIS_ALGORITHM_VERSION })).unwrap();
+        block_on(store.put_analysis(AnalysisResult {
+            file_id: "fresh".into(),
+            normalization_gain: 0.5,
+            analyzed_at_ms: 1.0,
+            size_bytes: 10,
+            last_modified_ms: 1.0,
+            algorithm_version: ANALYSIS_ALGORITHM_VERSION,
+        }))
+        .unwrap();
         let seen = run(&engine, &store, &[track("fresh"), track("new")]);
         assert_eq!(seen, [("fresh".into(), true, None, 0, 2), ("new".into(), false, None, 1, 2)]);
         assert_eq!(engine.decode_count("fresh"), 0, "a fresh result is not decoded again");

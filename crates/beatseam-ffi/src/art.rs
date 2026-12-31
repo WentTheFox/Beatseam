@@ -18,8 +18,7 @@ pub(crate) struct ArtStore {
 impl ArtStore {
     /// Keeps the image of a `data:` URI and returns its key. Anything else is returned as it was.
     pub fn intern(&mut self, uri: String) -> String {
-        let Some(bytes) = uri.split_once(";base64,").filter(|(head, _)| head.starts_with("data:")).and_then(|(_, payload)| decode_base64(payload))
-        else {
+        let Some(bytes) = uri.split_once(";base64,").filter(|(head, _)| head.starts_with("data:")).and_then(|(_, payload)| decode_base64(payload)) else {
             return uri;
         };
         let mut hasher = DefaultHasher::new();

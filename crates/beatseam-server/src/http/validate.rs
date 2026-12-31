@@ -1,9 +1,8 @@
 use std::collections::BTreeMap;
 
 use beatseam_api::auth::{
-    CreateUserRequestDto, DeviceApproveRequestDto, DeviceCodeRequestDto, DeviceWaitRequestDto, PasskeyRenameRequestDto,
-    RedeemInviteRequestDto, RoleDto, SetPasswordRequestDto, SetupRequestDto, TotpCodeRequestDto, TotpLoginRequestDto,
-    UpdateUserRequestDto,
+    CreateUserRequestDto, DeviceApproveRequestDto, DeviceCodeRequestDto, DeviceWaitRequestDto, PasskeyRenameRequestDto, RedeemInviteRequestDto, RoleDto,
+    SetPasswordRequestDto, SetupRequestDto, TotpCodeRequestDto, TotpLoginRequestDto, UpdateUserRequestDto,
 };
 use laravel::http::Request;
 use serde_json::{Map, Value};
@@ -30,15 +29,11 @@ pub fn body_map(request: &Request) -> Result<BodyMap, ApiFailure> {
 
 pub fn query_param(request: &Request, name: &str) -> Option<String> {
     let query = request.uri().query()?;
-    url::form_urlencoded::parse(query.as_bytes())
-        .filter(|(key, _)| key == name)
-        .map(|(_, value)| value.into_owned())
-        .last()
+    url::form_urlencoded::parse(query.as_bytes()).filter(|(key, _)| key == name).map(|(_, value)| value.into_owned()).last()
 }
 
 fn required<'a>(map: &'a BodyMap, key: &str) -> Result<&'a Value, ApiFailure> {
-    map.get(key)
-        .ok_or_else(|| ApiFailure::bad_request(format!("{key}: Required")))
+    map.get(key).ok_or_else(|| ApiFailure::bad_request(format!("{key}: Required")))
 }
 
 fn bad(key: &str, message: impl AsRef<str>) -> ApiFailure {
@@ -46,9 +41,7 @@ fn bad(key: &str, message: impl AsRef<str>) -> ApiFailure {
 }
 
 fn expect_string<'a>(value: &'a Value, key: &str) -> Result<&'a str, ApiFailure> {
-    value
-        .as_str()
-        .ok_or_else(|| bad(key, "Invalid input: expected string"))
+    value.as_str().ok_or_else(|| bad(key, "Invalid input: expected string"))
 }
 
 fn required_string(map: &BodyMap, key: &str) -> Result<String, ApiFailure> {
@@ -64,19 +57,13 @@ fn optional_string(map: &BodyMap, key: &str) -> Result<Option<String>, ApiFailur
 }
 
 fn required_bool(map: &BodyMap, key: &str) -> Result<bool, ApiFailure> {
-    required(map, key)?
-        .as_bool()
-        .ok_or_else(|| bad(key, "Invalid input: expected boolean"))
+    required(map, key)?.as_bool().ok_or_else(|| bad(key, "Invalid input: expected boolean"))
 }
 
 fn optional_bool(map: &BodyMap, key: &str) -> Result<Option<bool>, ApiFailure> {
     match map.get(key) {
         None => Ok(None),
-        Some(value) => Ok(Some(
-            value
-                .as_bool()
-                .ok_or_else(|| bad(key, "Invalid input: expected boolean"))?,
-        )),
+        Some(value) => Ok(Some(value.as_bool().ok_or_else(|| bad(key, "Invalid input: expected boolean"))?)),
     }
 }
 
@@ -85,14 +72,9 @@ pub fn validate_username(raw: &str) -> Result<String, ApiFailure> {
     let bytes = username.as_bytes();
     let valid = (3..=32).contains(&bytes.len())
         && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
-        && bytes
-            .iter()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'_' | b'-'));
+        && bytes.iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'_' | b'-'));
     if !valid {
-        return Err(bad(
-            "username",
-            "3-32 characters: letters, digits, dot, dash or underscore",
-        ));
+        return Err(bad("username", "3-32 characters: letters, digits, dot, dash or underscore"));
     }
     Ok(username)
 }
@@ -140,11 +122,7 @@ pub fn parse_setup_request(request: &Request) -> Result<SetupRequestDto, ApiFail
     let username = validate_username(&required_string(&map, "username")?)?;
     let display_name = validate_display_name(&required_string(&map, "displayName")?, "displayName")?;
     let setup_token = optional_string(&map, "setupToken")?;
-    Ok(SetupRequestDto {
-        username,
-        display_name,
-        setup_token,
-    })
+    Ok(SetupRequestDto { username, display_name, setup_token })
 }
 
 pub fn parse_redeem_invite_request(request: &Request) -> Result<RedeemInviteRequestDto, ApiFailure> {
@@ -195,11 +173,7 @@ pub fn parse_totp_login_request(request: &Request) -> Result<TotpLoginRequestDto
     if code.is_some() == recovery_code.is_some() {
         return Err(ApiFailure::bad_request("Send either code or recoveryCode"));
     }
-    Ok(TotpLoginRequestDto {
-        mfa_token,
-        code,
-        recovery_code,
-    })
+    Ok(TotpLoginRequestDto { mfa_token, code, recovery_code })
 }
 
 pub fn parse_set_password_request(request: &Request) -> Result<SetPasswordRequestDto, ApiFailure> {
@@ -222,11 +196,7 @@ pub fn parse_create_user_request(request: &Request) -> Result<CreateUserRequestD
         Some(value) => validate_role(value, "role")?,
         None => RoleDto::User,
     };
-    Ok(CreateUserRequestDto {
-        username,
-        display_name,
-        role,
-    })
+    Ok(CreateUserRequestDto { username, display_name, role })
 }
 
 pub fn parse_update_user_request(request: &Request) -> Result<UpdateUserRequestDto, ApiFailure> {
@@ -240,11 +210,7 @@ pub fn parse_update_user_request(request: &Request) -> Result<UpdateUserRequestD
         None => None,
     };
     let disabled = optional_bool(&map, "disabled")?;
-    Ok(UpdateUserRequestDto {
-        display_name,
-        role,
-        disabled,
-    })
+    Ok(UpdateUserRequestDto { display_name, role, disabled })
 }
 
 pub fn parse_passkey_rename_request(request: &Request) -> Result<PasskeyRenameRequestDto, ApiFailure> {
@@ -254,9 +220,7 @@ pub fn parse_passkey_rename_request(request: &Request) -> Result<PasskeyRenameRe
     if !(1..=64).contains(&name.chars().count()) {
         return Err(bad("name", "Between 1 and 64 characters"));
     }
-    Ok(PasskeyRenameRequestDto {
-        name: name.to_owned(),
-    })
+    Ok(PasskeyRenameRequestDto { name: name.to_owned() })
 }
 
 pub fn parse_passkey_register_verify_request(request: &Request) -> Result<(Map<String, Value>, Option<String>), ApiFailure> {
@@ -298,9 +262,7 @@ pub fn parse_device_code_request(request: &Request) -> Result<DeviceCodeRequestD
     if !(1..=64).contains(&device_name.chars().count()) {
         return Err(bad("deviceName", "Between 1 and 64 characters"));
     }
-    Ok(DeviceCodeRequestDto {
-        device_name: device_name.to_owned(),
-    })
+    Ok(DeviceCodeRequestDto { device_name: device_name.to_owned() })
 }
 
 pub fn parse_device_wait_request(request: &Request) -> Result<DeviceWaitRequestDto, ApiFailure> {
@@ -320,10 +282,7 @@ pub fn parse_device_approve_request(request: &Request) -> Result<DeviceApproveRe
         return Err(bad("userCode", "Between 1 and 32 characters"));
     }
     let approve = required_bool(&map, "approve")?;
-    Ok(DeviceApproveRequestDto {
-        user_code: user_code.to_owned(),
-        approve,
-    })
+    Ok(DeviceApproveRequestDto { user_code: user_code.to_owned(), approve })
 }
 
 // ---- Library request parsing
@@ -343,12 +302,7 @@ pub fn parse_list_tracks_query(request: &Request) -> Result<beatseam_api::ListTr
         None => None,
     };
     let limit = parse_limit(&query, 100)?;
-    Ok(beatseam_api::ListTracksQuery {
-        root_id,
-        q,
-        cursor,
-        limit: Some(limit),
-    })
+    Ok(beatseam_api::ListTracksQuery { root_id, q, cursor, limit: Some(limit) })
 }
 
 pub fn parse_limit(query: &QueryMap, default: u32) -> Result<u32, ApiFailure> {
@@ -392,9 +346,7 @@ pub fn parse_lyrics_save_request(request: &Request) -> Result<beatseam_api::Lyri
         let Value::Object(object) = item else {
             return Err(bad(&format!("lines.{index}"), "Invalid input: expected object"));
         };
-        let time_value = object
-            .get("timeSeconds")
-            .ok_or_else(|| bad(&format!("lines.{index}.timeSeconds"), "Required"))?;
+        let time_value = object.get("timeSeconds").ok_or_else(|| bad(&format!("lines.{index}.timeSeconds"), "Required"))?;
         let time_seconds = match time_value {
             Value::Null => None,
             Value::Number(number) => {
@@ -414,10 +366,7 @@ pub fn parse_lyrics_save_request(request: &Request) -> Result<beatseam_api::Lyri
         if text.chars().count() > 2000 {
             return Err(bad(&format!("lines.{index}.text"), "Too big: expected at most 2000 characters"));
         }
-        lines.push(beatseam_api::LyricsSaveLineDto {
-            time_seconds,
-            text: text.to_owned(),
-        });
+        lines.push(beatseam_api::LyricsSaveLineDto { time_seconds, text: text.to_owned() });
     }
     Ok(beatseam_api::LyricsSaveRequestDto { lines })
 }
@@ -459,11 +408,7 @@ fn validate_op_id(value: &Value, path: &str) -> Result<String, ApiFailure> {
 fn validate_playlist_id(value: &Value, path: &str) -> Result<String, ApiFailure> {
     let id = expect_string(value, path)?;
     let length = id.chars().count();
-    if !(8..=64).contains(&length)
-        || !id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
-    {
+    if !(8..=64).contains(&length) || !id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-') {
         return Err(bad(path, "Invalid playlist id"));
     }
     Ok(id.to_owned())
@@ -480,10 +425,7 @@ fn validate_playlist_name(value: &Value, path: &str) -> Result<String, ApiFailur
 
 fn validate_setting_key(value: &Value, path: &str) -> Result<String, ApiFailure> {
     let key = expect_string(value, path)?;
-    let valid = (1..=100).contains(&key.len())
-        && key
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'));
+    let valid = (1..=100).contains(&key.len()) && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'));
     if !valid {
         return Err(bad(path, "Invalid setting key"));
     }
@@ -528,17 +470,8 @@ pub fn parse_mutations_request(request: &Request) -> Result<Vec<beatseam_api::mu
             return Err(bad(&format!("mutations.{index}"), "Invalid input: expected object"));
         };
         let path = |field: &str| format!("mutations.{index}.{field}");
-        let kind = expect_string(
-            object
-                .get("type")
-                .ok_or_else(|| bad(&path("type"), "Required"))?,
-            &path("type"),
-        )?;
-        let field = |name: &str| -> Result<&Value, ApiFailure> {
-            object
-                .get(name)
-                .ok_or_else(|| bad(&path(name), "Required"))
-        };
+        let kind = expect_string(object.get("type").ok_or_else(|| bad(&path("type"), "Required"))?, &path("type"))?;
+        let field = |name: &str| -> Result<&Value, ApiFailure> { object.get(name).ok_or_else(|| bad(&path(name), "Required")) };
         let op_id = validate_op_id(field("opId")?, &path("opId"))?;
         let mutation = match kind {
             "playlist.create" => {
@@ -577,11 +510,7 @@ pub fn parse_mutations_request(request: &Request) -> Result<Vec<beatseam_api::mu
                 let Some(Value::Object(state)) = object.get("state") else {
                     return Err(bad(&path("state"), "Invalid input: expected record"));
                 };
-                MutationDto::PlaybackStateSet {
-                    op_id,
-                    device_id: device_id.to_owned(),
-                    state: state.clone(),
-                }
+                MutationDto::PlaybackStateSet { op_id, device_id: device_id.to_owned(), state: state.clone() }
             }
             "setting.set" => {
                 let key = validate_setting_key(field("key")?, &path("key"))?;

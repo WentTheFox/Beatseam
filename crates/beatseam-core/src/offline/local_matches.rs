@@ -60,7 +60,15 @@ impl LocalMatches {
         let text = |v: &Value| v.as_str().map(str::to_owned);
         let mut state = self.state();
         for (id, m) in value["matches"].as_object().into_iter().flatten() {
-            let file = || Some(FileRef { id: text(&m["id"])?, name: text(&m["name"])?, relative_path: text(&m["path"])?, size_bytes: m["size"].as_u64()?, last_modified_ms: m["modified"].as_f64()? });
+            let file = || {
+                Some(FileRef {
+                    id: text(&m["id"])?,
+                    name: text(&m["name"])?,
+                    relative_path: text(&m["path"])?,
+                    size_bytes: m["size"].as_u64()?,
+                    last_modified_ms: m["modified"].as_f64()?,
+                })
+            };
             if let Some(file) = file() {
                 state.matches.insert(id.clone(), file);
             }
@@ -76,8 +84,13 @@ impl LocalMatches {
     async fn save<S: LibraryStore>(&self, store: &S) -> Result<(), StoreError> {
         let raw = {
             let state = self.state();
-            let matches: BTreeMap<_, _> = state.matches.iter().map(|(id, f)| (id, json!({"id": f.id, "name": f.name, "path": f.relative_path, "size": f.size_bytes, "modified": f.last_modified_ms}))).collect();
-            let hashes: BTreeMap<_, _> = state.hashes.iter().map(|(id, h)| (id, json!({"size": h.size_bytes, "modified": h.last_modified_ms, "sha256": h.sha256}))).collect();
+            let matches: BTreeMap<_, _> = state
+                .matches
+                .iter()
+                .map(|(id, f)| (id, json!({"id": f.id, "name": f.name, "path": f.relative_path, "size": f.size_bytes, "modified": f.last_modified_ms})))
+                .collect();
+            let hashes: BTreeMap<_, _> =
+                state.hashes.iter().map(|(id, h)| (id, json!({"size": h.size_bytes, "modified": h.last_modified_ms, "sha256": h.sha256}))).collect();
             json!({"matches": matches, "hashes": hashes}).to_string()
         };
         store.put_setting(KEY, &raw).await
@@ -127,12 +140,20 @@ impl LocalMatches {
                 let Ok(walk) = walk_directory(local, &root.id, None, None, None).await else { continue };
                 for file in walk.files {
                     let Some(tracks) = wanted.get(&file.size_bytes) else { continue };
-                    let known = self.state().hashes.get(&file.id).filter(|h| h.size_bytes == file.size_bytes && h.last_modified_ms == file.last_modified_ms).map(|h| h.sha256.clone());
+                    let known = self
+                        .state()
+                        .hashes
+                        .get(&file.id)
+                        .filter(|h| h.size_bytes == file.size_bytes && h.last_modified_ms == file.last_modified_ms)
+                        .map(|h| h.sha256.clone());
                     let sha256 = match known {
                         Some(sha256) => sha256,
                         None => {
                             let Some(sha256) = hash(file.clone()).await else { continue };
-                            self.state().hashes.insert(file.id.clone(), Hashed { size_bytes: file.size_bytes, last_modified_ms: file.last_modified_ms, sha256: sha256.clone() });
+                            self.state().hashes.insert(
+                                file.id.clone(),
+                                Hashed { size_bytes: file.size_bytes, last_modified_ms: file.last_modified_ms, sha256: sha256.clone() },
+                            );
                             unsaved += 1;
                             sha256
                         }
@@ -153,7 +174,8 @@ impl LocalMatches {
 
         let changed = {
             let mut state = self.state();
-            let changed: Vec<String> = found.keys().filter(|id| !before.contains(*id)).chain(before.iter().filter(|id| !found.contains_key(*id))).cloned().collect();
+            let changed: Vec<String> =
+                found.keys().filter(|id| !before.contains(*id)).chain(before.iter().filter(|id| !found.contains_key(*id))).cloned().collect();
             state.matches = found;
             state.hashes.retain(|id, _| seen.contains(id));
             changed
@@ -175,9 +197,32 @@ mod tests {
 
     async fn server_track(store: &MemoryLibraryStore, id: &str, content: &str) {
         let size_bytes = content.len() as u64;
-        store.upsert_track(TrackRecord { file_id: id.into(), root_id: "server".into(), relative_path: id.into(), size_bytes, last_modified_ms: 0.0, missing: false }).await.unwrap();
+        store
+            .upsert_track(TrackRecord {
+                file_id: id.into(),
+                root_id: "server".into(),
+                relative_path: id.into(),
+                size_bytes,
+                last_modified_ms: 0.0,
+                missing: false,
+            })
+            .await
+            .unwrap();
         // The "hash" of a file in these tests is its content.
-        store.put_metadata(TrackMetadata { file_id: id.into(), title: None, artists: Vec::new(), album: None, duration_seconds: None, size_bytes, last_modified_ms: 0.0, parser_version: 1, content_hash: Some(content.into()) }).await.unwrap();
+        store
+            .put_metadata(TrackMetadata {
+                file_id: id.into(),
+                title: None,
+                artists: Vec::new(),
+                album: None,
+                duration_seconds: None,
+                size_bytes,
+                last_modified_ms: 0.0,
+                parser_version: 1,
+                content_hash: Some(content.into()),
+            })
+            .await
+            .unwrap();
     }
 
     #[test]

@@ -42,7 +42,15 @@ pub fn compute_fast_display(state: &PlaylistPlayerState, crossfade_seconds: f64)
     };
 
     let fade_duration = plan.map_or(0.0, |p| p.fade_duration_seconds);
-    let fraction = progress_seconds.map(|progress| if fade_duration > 0.0 { progress / fade_duration } else if progress >= 0.0 { 1.0 } else { 0.0 });
+    let fraction = progress_seconds.map(|progress| {
+        if fade_duration > 0.0 {
+            progress / fade_duration
+        } else if progress >= 0.0 {
+            1.0
+        } else {
+            0.0
+        }
+    });
 
     // A crossfade only runs while playing, so a pending incoming implies playing; the override only matters when paused, where the
     // outgoing gain must be 0 even though `fraction` is some out-of-range value there.
@@ -71,7 +79,13 @@ mod tests {
             current_file_id: Some("a".into()),
             loop_mode: LoopMode::Off,
             shuffle_enabled: false,
-            track: TrackPlayerState { status, is_audible: status == TrackPlayerStatus::Playing, position_seconds: position, duration_seconds: duration, pending_incoming: pending },
+            track: TrackPlayerState {
+                status,
+                is_audible: status == TrackPlayerStatus::Playing,
+                position_seconds: position,
+                duration_seconds: duration,
+                pending_incoming: pending,
+            },
             pending_crossfade_file_ids: None,
             is_loading_for_playback: false,
         }

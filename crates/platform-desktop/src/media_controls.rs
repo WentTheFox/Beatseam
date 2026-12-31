@@ -43,8 +43,8 @@ pub struct SystemMediaControls {
 impl SystemMediaControls {
     /// `window` is the app window's `HWND` on Windows, which needs one, and `None` elsewhere.
     pub fn new(window: Option<*mut c_void>) -> Result<Self, String> {
-        let mut controls = MediaControls::new(PlatformConfig { dbus_name: "tf.went.beatseam", display_name: "Beatseam", hwnd: window })
-            .map_err(|e| format!("{e:?}"))?;
+        let mut controls =
+            MediaControls::new(PlatformConfig { dbus_name: "tf.went.beatseam", display_name: "Beatseam", hwnd: window }).map_err(|e| format!("{e:?}"))?;
         let (sender, commands) = channel();
         controls
             .attach(move |event| {

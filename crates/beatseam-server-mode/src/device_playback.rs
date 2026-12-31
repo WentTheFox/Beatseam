@@ -191,13 +191,45 @@ mod tests {
     #[test]
     fn reading_back_applies_the_typescripts_fallbacks() {
         let full = to_remote_playback(&dto("d1", 5.0, serde_json::from_str(r#"{"deviceName":"Pixel","updatedAtMs":9,"rootId":"r","positionSeconds":3,"loopMode":"one","shuffleEnabled":true,"shuffleOrder":["a"],"playing":true}"#).unwrap())).unwrap();
-        assert_eq!((full.device_name.as_str(), full.updated_at_ms, full.root_id.as_deref(), full.position_seconds, full.loop_mode, full.shuffle_enabled, full.shuffle_order.clone(), full.playing), ("Pixel", 9.0, Some("r"), 3.0, LoopMode::One, true, Some(vec!["a".into()]), true));
+        assert_eq!(
+            (
+                full.device_name.as_str(),
+                full.updated_at_ms,
+                full.root_id.as_deref(),
+                full.position_seconds,
+                full.loop_mode,
+                full.shuffle_enabled,
+                full.shuffle_order.clone(),
+                full.playing
+            ),
+            ("Pixel", 9.0, Some("r"), 3.0, LoopMode::One, true, Some(vec!["a".into()]), true)
+        );
 
         let bare = to_remote_playback(&dto("d2", 5.0, Map::new())).unwrap();
-        assert_eq!((bare.device_name.as_str(), bare.updated_at_ms, bare.root_id, bare.position_seconds, bare.loop_mode, bare.shuffle_enabled, bare.shuffle_order, bare.playing), ("Another device", 5.0, None, 0.0, LoopMode::Off, false, None, false));
+        assert_eq!(
+            (
+                bare.device_name.as_str(),
+                bare.updated_at_ms,
+                bare.root_id,
+                bare.position_seconds,
+                bare.loop_mode,
+                bare.shuffle_enabled,
+                bare.shuffle_order,
+                bare.playing
+            ),
+            ("Another device", 5.0, None, 0.0, LoopMode::Off, false, None, false)
+        );
 
-        let odd = to_remote_playback(&dto("d3", 5.0, serde_json::from_str(r#"{"deviceName":"","positionSeconds":-4,"loopMode":"sideways","shuffleOrder":["a",1],"playing":"yes"}"#).unwrap())).unwrap();
-        assert_eq!((odd.device_name.as_str(), odd.position_seconds, odd.loop_mode, odd.shuffle_order, odd.playing), ("Another device", 0.0, LoopMode::Off, None, false));
+        let odd = to_remote_playback(&dto(
+            "d3",
+            5.0,
+            serde_json::from_str(r#"{"deviceName":"","positionSeconds":-4,"loopMode":"sideways","shuffleOrder":["a",1],"playing":"yes"}"#).unwrap(),
+        ))
+        .unwrap();
+        assert_eq!(
+            (odd.device_name.as_str(), odd.position_seconds, odd.loop_mode, odd.shuffle_order, odd.playing),
+            ("Another device", 0.0, LoopMode::Off, None, false)
+        );
 
         let no_track = PlaybackStateDto { device_id: "d".into(), state: Map::new(), updated_at_ms: 1.0 };
         assert_eq!(to_remote_playback(&no_track), None);

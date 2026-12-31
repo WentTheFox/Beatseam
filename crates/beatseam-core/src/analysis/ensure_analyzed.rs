@@ -11,7 +11,8 @@ use crate::library_store::{AnalysisResult, LibraryStore, StoreError};
 /// hasn't changed, the same way a changed size/mtime would. Shared with the library pass so its own pre-check (skip vs.
 /// decode+analyze) can't drift out of sync with [`ensure_track_analyzed`]'s.
 pub fn is_analysis_fresh(existing: Option<&AnalysisResult>, file: &FileRef) -> bool {
-    existing.is_some_and(|e| e.size_bytes == file.size_bytes && e.last_modified_ms == file.last_modified_ms && e.algorithm_version == ANALYSIS_ALGORITHM_VERSION)
+    existing
+        .is_some_and(|e| e.size_bytes == file.size_bytes && e.last_modified_ms == file.last_modified_ms && e.algorithm_version == ANALYSIS_ALGORITHM_VERSION)
 }
 
 /// Returns the track's cached analysis if it's still fresh (see [`is_analysis_fresh`]), otherwise analyzes the given
@@ -27,7 +28,13 @@ pub async fn ensure_track_analyzed<S: LibraryStore>(store: &S, file: &FileRef, d
 
 /// Like [`ensure_track_analyzed`], but runs the analysis in the engine when it provides one (see
 /// `AudioEngine::analyze_track` for why: UI stutter on platforms where app-side work blocks the interface).
-pub async fn ensure_track_analyzed_with_engine<S: LibraryStore, E: AudioEngine>(store: &S, file: &FileRef, decoded: &Arc<DecodedAudio>, engine: &E, now_ms: f64) -> Result<AnalysisResult, StoreError> {
+pub async fn ensure_track_analyzed_with_engine<S: LibraryStore, E: AudioEngine>(
+    store: &S,
+    file: &FileRef,
+    decoded: &Arc<DecodedAudio>,
+    engine: &E,
+    now_ms: f64,
+) -> Result<AnalysisResult, StoreError> {
     ensure(store, file, now_ms, || async {
         match engine.analyze_track(decoded).await {
             Some(native) => native.normalization_gain,
@@ -47,7 +54,14 @@ where
         return Ok(existing.expect("fresh implies present"));
     }
     let normalization_gain = analyze().await;
-    let result = AnalysisResult { file_id: file.id.clone(), normalization_gain, analyzed_at_ms: now_ms, size_bytes: file.size_bytes, last_modified_ms: file.last_modified_ms, algorithm_version: ANALYSIS_ALGORITHM_VERSION };
+    let result = AnalysisResult {
+        file_id: file.id.clone(),
+        normalization_gain,
+        analyzed_at_ms: now_ms,
+        size_bytes: file.size_bytes,
+        last_modified_ms: file.last_modified_ms,
+        algorithm_version: ANALYSIS_ALGORITHM_VERSION,
+    };
     store.put_analysis(result.clone()).await?;
     Ok(result)
 }
@@ -70,7 +84,14 @@ mod tests {
     }
 
     fn stored(gain: f64, size: u64, mtime: f64, version: u32) -> AnalysisResult {
-        AnalysisResult { file_id: "f".into(), normalization_gain: gain, analyzed_at_ms: 1.0, size_bytes: size, last_modified_ms: mtime, algorithm_version: version }
+        AnalysisResult {
+            file_id: "f".into(),
+            normalization_gain: gain,
+            analyzed_at_ms: 1.0,
+            size_bytes: size,
+            last_modified_ms: mtime,
+            algorithm_version: version,
+        }
     }
 
     #[test]
@@ -87,7 +108,10 @@ mod tests {
     fn analyzes_and_persists_a_new_track_stamped_with_the_given_time() {
         let store = MemoryLibraryStore::new();
         let result = block_on(ensure_track_analyzed(&store, &file(), &tone(), 1234.0)).unwrap();
-        assert_eq!((result.file_id.as_str(), result.analyzed_at_ms, result.size_bytes, result.last_modified_ms, result.algorithm_version), ("f", 1234.0, 100, 5.0, ANALYSIS_ALGORITHM_VERSION));
+        assert_eq!(
+            (result.file_id.as_str(), result.analyzed_at_ms, result.size_bytes, result.last_modified_ms, result.algorithm_version),
+            ("f", 1234.0, 100, 5.0, ANALYSIS_ALGORITHM_VERSION)
+        );
         assert!(result.normalization_gain > 0.0 && result.normalization_gain.is_finite());
         assert_eq!(block_on(store.get_analysis("f")).unwrap(), Some(result));
     }
@@ -132,9 +156,15 @@ mod tests {
         }
         let audio = Arc::new(tone());
         let store = MemoryLibraryStore::new();
-        assert_eq!(block_on(ensure_track_analyzed_with_engine(&store, &file(), &audio, &Native(FakeEngine::default()), 1.0)).unwrap().normalization_gain, 0.777);
+        assert_eq!(
+            block_on(ensure_track_analyzed_with_engine(&store, &file(), &audio, &Native(FakeEngine::default()), 1.0)).unwrap().normalization_gain,
+            0.777
+        );
 
         let shared = block_on(ensure_track_analyzed(&MemoryLibraryStore::new(), &file(), &audio, 1.0)).unwrap().normalization_gain;
-        assert_eq!(block_on(ensure_track_analyzed_with_engine(&MemoryLibraryStore::new(), &file(), &audio, &FakeEngine::default(), 1.0)).unwrap().normalization_gain, shared);
+        assert_eq!(
+            block_on(ensure_track_analyzed_with_engine(&MemoryLibraryStore::new(), &file(), &audio, &FakeEngine::default(), 1.0)).unwrap().normalization_gain,
+            shared
+        );
     }
 }

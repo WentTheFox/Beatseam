@@ -1,7 +1,7 @@
 use beatseam_api::{Page, ScanFailureDto, ScanJobDto, ScanStatusDto};
 use laravel::container::Inject;
-use laravel::http::{Created, IntoResponse, Json, Request, Response, StatusCode};
 use laravel::http::sse::{Event, EventStream};
+use laravel::http::{Created, IntoResponse, Json, Request, Response, StatusCode};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
@@ -12,11 +12,7 @@ use crate::scanner::service::ScannerService;
 
 fn parse_job_state(request: &Request) -> Result<String, ApiFailure> {
     let state = validate::query_param(request, "state").unwrap_or_else(|| "SKIPPED".to_owned());
-    if matches!(state.as_str(), "PENDING" | "RUNNING" | "DONE" | "SKIPPED") {
-        Ok(state)
-    } else {
-        Err(ApiFailure::bad_request("state: Invalid enum value"))
-    }
+    if matches!(state.as_str(), "PENDING" | "RUNNING" | "DONE" | "SKIPPED") { Ok(state) } else { Err(ApiFailure::bad_request("state: Invalid enum value")) }
 }
 
 pub async fn status(scanner: Inject<ScannerService>) -> laravel::Result<Json<ScanStatusDto>> {

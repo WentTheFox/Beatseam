@@ -32,8 +32,7 @@ pub fn match_translation_lines(native: &ParsedLyrics, translation: &ParsedLyrics
 
     // translation.lines is already sorted ascending by time (parse_lrc's contract for a synced file) - the pointer
     // walk below depends on that.
-    let translation_lines: Vec<(f64, &str)> =
-        translation.lines.iter().filter_map(|l| l.time_seconds.map(|t| (t, l.text.as_str()))).collect();
+    let translation_lines: Vec<(f64, &str)> = translation.lines.iter().filter_map(|l| l.time_seconds.map(|t| (t, l.text.as_str()))).collect();
 
     let mut translation_by_native_index: HashMap<usize, &str> = HashMap::new();
     let mut pointer = 0;

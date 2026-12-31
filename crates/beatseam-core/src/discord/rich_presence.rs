@@ -100,7 +100,12 @@ mod tests {
     use super::*;
 
     fn info(art: Option<&str>) -> DiscordNowPlayingInfo {
-        DiscordNowPlayingInfo { title: "Track Title".into(), artist: "Some Artist".into(), started_at_unix_ms: 1_700_000_000_000, album_art_url: art.map(Into::into) }
+        DiscordNowPlayingInfo {
+            title: "Track Title".into(),
+            artist: "Some Artist".into(),
+            started_at_unix_ms: 1_700_000_000_000,
+            album_art_url: art.map(Into::into),
+        }
     }
 
     fn frame(info: Option<&DiscordNowPlayingInfo>) -> Value {
@@ -111,7 +116,10 @@ mod tests {
     fn omits_assets_entirely_when_there_is_no_album_art() {
         let f = frame(Some(&info(None)));
         assert_eq!(f["cmd"], "SET_ACTIVITY");
-        assert_eq!(f["args"]["activity"], json!({"type": 2, "name": "Beatseam", "details": "Track Title", "state": "Some Artist", "timestamps": {"start": 1_700_000_000_000i64}}));
+        assert_eq!(
+            f["args"]["activity"],
+            json!({"type": 2, "name": "Beatseam", "details": "Track Title", "state": "Some Artist", "timestamps": {"start": 1_700_000_000_000i64}})
+        );
         assert!(f["args"]["activity"].get("assets").is_none());
     }
 

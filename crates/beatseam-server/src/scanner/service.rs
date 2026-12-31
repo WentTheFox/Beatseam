@@ -6,10 +6,7 @@ use beatseam_api::{JobCountsDto, ScanFailureDto, ScanJobDto, ScanLastDto, ScanSt
 use beatseam_core::file_access::RootKind;
 use beatseam_core::library_scan::{is_audio_file_name, prune_orphaned_root_data, scan_root, walk_directory};
 use beatseam_core::library_store::{LibraryStore as _, TrackRecord};
-use beatseam_core::lyrics::{
-    LyricsCandidate, LyricsLoader, encode_lyrics_file_index, find_auto_lyrics_match,
-    lyrics_file_index_setting_key,
-};
+use beatseam_core::lyrics::{LyricsCandidate, LyricsLoader, encode_lyrics_file_index, find_auto_lyrics_match, lyrics_file_index_setting_key};
 use laravel::db;
 use tokio::sync::{Mutex, Notify, broadcast};
 
@@ -93,12 +90,7 @@ impl ScannerService {
     pub async fn status(&self) -> laravel::Result<ScanStatusDto> {
         let counts = self.queue.counts().await?;
         let last = self.last.lock().await.clone();
-        Ok(ScanStatusDto {
-            running: self.running.load(Ordering::SeqCst),
-            last,
-            jobs: counts.into_dto(),
-            workers: self.worker_stats(),
-        })
+        Ok(ScanStatusDto { running: self.running.load(Ordering::SeqCst), last, jobs: counts.into_dto(), workers: self.worker_stats() })
     }
 
     fn worker_stats(&self) -> ScanWorkersDto {
@@ -133,11 +125,7 @@ impl ScannerService {
 
     /// Starts a scan, or joins the one already running.
     pub async fn scan_all(&self) -> laravel::Result<ScanLastDto> {
-        if self
-            .running
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
-        {
+        if self.running.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
             loop {
                 let notified = self.settled.notified();
                 if !self.running.load(Ordering::SeqCst) {
@@ -163,23 +151,13 @@ impl ScannerService {
         let roots = self.files.discover_roots().await.map_err(|error| err(error.to_string()))?;
         let library_roots: Vec<_> = roots.iter().filter(|root| root.kind != RootKind::Lyrics).collect();
         let lyrics_roots: Vec<_> = roots.iter().filter(|root| root.kind == RootKind::Lyrics).collect();
-        tracing::info!(
-            "Scan started: {} library root(s), {} lyrics root(s)",
-            library_roots.len(),
-            lyrics_roots.len()
-        );
+        tracing::info!("Scan started: {} library root(s), {} lyrics root(s)", library_roots.len(), lyrics_roots.len());
 
         let existing_scopes = self.store.get_lyrics_scopes().await.map_err(|error| err(error.to_string()))?;
         for root in &lyrics_roots {
-            if !existing_scopes
-                .iter()
-                .any(|scope| scope.root_id == root.id && scope.relative_path.is_empty())
-            {
+            if !existing_scopes.iter().any(|scope| scope.root_id == root.id && scope.relative_path.is_empty()) {
                 self.store
-                    .add_lyrics_scope(beatseam_core::library_store::LyricsScope {
-                        root_id: root.id.clone(),
-                        relative_path: String::new(),
-                    })
+                    .add_lyrics_scope(beatseam_core::library_store::LyricsScope { root_id: root.id.clone(), relative_path: String::new() })
                     .await
                     .map_err(|error| err(error.to_string()))?;
             }
@@ -187,31 +165,21 @@ impl ScannerService {
         let root_ids: HashSet<&str> = roots.iter().map(|root| root.id.as_str()).collect();
         for scope in &existing_scopes {
             if !root_ids.contains(scope.root_id.as_str()) {
-                self.store
-                    .remove_lyrics_scope(&scope.root_id, &scope.relative_path)
-                    .await
-                    .map_err(|error| err(error.to_string()))?;
+                self.store.remove_lyrics_scope(&scope.root_id, &scope.relative_path).await.map_err(|error| err(error.to_string()))?;
             }
         }
 
         for root in &library_roots {
-            scan_root(&*self.files, &*self.store, &root.id, None, None)
-                .await
-                .map_err(|error| err(error.to_string()))?;
+            scan_root(&*self.files, &*self.store, &root.id, None, None).await.map_err(|error| err(error.to_string()))?;
             self.sync_audio_files(&root.id).await?;
         }
         let granted_root_ids: Vec<String> = roots.iter().map(|root| root.id.clone()).collect();
-        prune_orphaned_root_data(&*self.store, &granted_root_ids)
-            .await
-            .map_err(|error| err(error.to_string()))?;
+        prune_orphaned_root_data(&*self.store, &granted_root_ids).await.map_err(|error| err(error.to_string()))?;
         self.sweep_orphans().await?;
 
         let all_tracks = self.store.list_all_tracks().await.map_err(|error| err(error.to_string()))?;
         let tracks: Vec<TrackRecord> = all_tracks.into_iter().filter(|track| !track.missing).collect();
-        let pairs: Vec<(String, String)> = tracks
-            .iter()
-            .map(|track| (track.file_id.clone(), track_fingerprint(track)))
-            .collect();
+        let pairs: Vec<(String, String)> = tracks.iter().map(|track| (track.file_id.clone(), track_fingerprint(track))).collect();
         let queued = self.queue.enqueue(&pairs).await?;
         tracing::info!("Discovered {} track(s), queued {queued} for processing", tracks.len());
 
@@ -233,18 +201,12 @@ impl ScannerService {
             queued,
             jobs: jobs.into_dto(),
         };
-        tracing::info!(
-            "Scan finished: {} done, {} skipped",
-            summary.jobs.done,
-            summary.jobs.skipped
-        );
+        tracing::info!("Scan finished: {} done, {} skipped", summary.jobs.done, summary.jobs.skipped);
         Ok(summary)
     }
 
     async fn sync_audio_files(&self, root_id: &str) -> laravel::Result<()> {
-        let walked = walk_directory(&*self.files, root_id, None, None, None)
-            .await
-            .map_err(|error| err(error.to_string()))?;
+        let walked = walk_directory(&*self.files, root_id, None, None, None).await.map_err(|error| err(error.to_string()))?;
         let known: HashMap<String, TrackRecord> = self
             .store
             .list_tracks(root_id)
@@ -281,18 +243,12 @@ impl ScannerService {
             if let Some(existing) = existing
                 && existing.file_id != file.id
             {
-                self.store
-                    .delete_track(&existing.file_id)
-                    .await
-                    .map_err(|error| err(error.to_string()))?;
+                self.store.delete_track(&existing.file_id).await.map_err(|error| err(error.to_string()))?;
             }
         }
         for track in known.values() {
             if !track.missing && !seen.contains(&track.relative_path) {
-                self.store
-                    .delete_track(&track.file_id)
-                    .await
-                    .map_err(|error| err(error.to_string()))?;
+                self.store.delete_track(&track.file_id).await.map_err(|error| err(error.to_string()))?;
             }
         }
         Ok(())
@@ -300,75 +256,32 @@ impl ScannerService {
 
     async fn sweep_orphans(&self) -> laravel::Result<()> {
         db::transaction(async |_tx| {
-            db::query!("DELETE FROM track_metadata WHERE file_id NOT IN (SELECT file_id FROM tracks)")
-                .delete()
-                .await?;
-            db::query!("DELETE FROM track_analysis WHERE file_id NOT IN (SELECT file_id FROM tracks)")
-                .delete()
-                .await?;
-            db::query!("DELETE FROM cover_art WHERE file_id NOT IN (SELECT file_id FROM tracks)")
-                .delete()
-                .await?;
-            db::query!("DELETE FROM lyrics_assignments WHERE file_id NOT IN (SELECT file_id FROM tracks)")
-                .delete()
-                .await?;
-            db::query!("DELETE FROM embedded_lyrics WHERE file_id NOT IN (SELECT file_id FROM tracks)")
-                .delete()
-                .await?;
-            db::query!(
-                "DELETE FROM track_jobs WHERE state <> 'RUNNING' AND file_id NOT IN (SELECT file_id FROM tracks)"
-            )
-            .delete()
-            .await?;
+            db::query!("DELETE FROM track_metadata WHERE file_id NOT IN (SELECT file_id FROM tracks)").delete().await?;
+            db::query!("DELETE FROM track_analysis WHERE file_id NOT IN (SELECT file_id FROM tracks)").delete().await?;
+            db::query!("DELETE FROM cover_art WHERE file_id NOT IN (SELECT file_id FROM tracks)").delete().await?;
+            db::query!("DELETE FROM lyrics_assignments WHERE file_id NOT IN (SELECT file_id FROM tracks)").delete().await?;
+            db::query!("DELETE FROM embedded_lyrics WHERE file_id NOT IN (SELECT file_id FROM tracks)").delete().await?;
+            db::query!("DELETE FROM track_jobs WHERE state <> 'RUNNING' AND file_id NOT IN (SELECT file_id FROM tracks)").delete().await?;
             Ok(())
         })
         .await
     }
 
-    async fn match_lyrics(
-        &self,
-        scopes: &[beatseam_core::library_store::LyricsScope],
-        tracks: &[TrackRecord],
-    ) -> laravel::Result<()> {
+    async fn match_lyrics(&self, scopes: &[beatseam_core::library_store::LyricsScope], tracks: &[TrackRecord]) -> laravel::Result<()> {
         let loader = LyricsLoader::new(self.files.clone(), self.store.clone(), || clock::now_ms().max(0) as u64);
-        let files = loader
-            .scan_all_lyrics_scopes(scopes)
-            .await
-            .map_err(|error| err(error.to_string()))?;
-        self.store
-            .put_setting(&lyrics_file_index_setting_key(scopes), &encode_lyrics_file_index(&files))
-            .await
-            .map_err(|error| err(error.to_string()))?;
-        let candidates: Vec<LyricsCandidate> = files
-            .iter()
-            .map(|entry| LyricsCandidate {
-                file_id: entry.file.id.clone(),
-                name: entry.file.name.clone(),
-            })
-            .collect();
+        let files = loader.scan_all_lyrics_scopes(scopes).await.map_err(|error| err(error.to_string()))?;
+        self.store.put_setting(&lyrics_file_index_setting_key(scopes), &encode_lyrics_file_index(&files)).await.map_err(|error| err(error.to_string()))?;
+        let candidates: Vec<LyricsCandidate> =
+            files.iter().map(|entry| LyricsCandidate { file_id: entry.file.id.clone(), name: entry.file.name.clone() }).collect();
         for track in tracks {
-            if self
-                .store
-                .get_lyrics_assignment(&track.file_id)
-                .await
-                .map_err(|error| err(error.to_string()))?
-                .is_some()
-            {
+            if self.store.get_lyrics_assignment(&track.file_id).await.map_err(|error| err(error.to_string()))?.is_some() {
                 continue;
             }
             let name = track.relative_path.rsplit('/').next().unwrap_or(&track.relative_path);
             if let Some(found) = find_auto_lyrics_match(name, &candidates)
-                && self
-                    .store
-                    .get_lyrics_assignment(&track.file_id)
-                    .await
-                    .map_err(|error| err(error.to_string()))?
-                    .is_none()
+                && self.store.get_lyrics_assignment(&track.file_id).await.map_err(|error| err(error.to_string()))?.is_none()
             {
-                self.store
-                    .put_lyrics_assignment(&track.file_id, Some(found.file_id.clone()))
-                    .await
-                    .map_err(|error| err(error.to_string()))?;
+                self.store.put_lyrics_assignment(&track.file_id, Some(found.file_id.clone())).await.map_err(|error| err(error.to_string()))?;
             }
         }
         Ok(())
@@ -402,10 +315,7 @@ impl ScannerService {
             }
             JobOutcome::Failed { stage, message } => {
                 self.stats.failed_attempts.fetch_add(1, Ordering::SeqCst);
-                let will_retry = self
-                    .queue
-                    .fail(&job, worker_id, &stage, &message, self.max_attempts, self.backoff_ms)
-                    .await?;
+                let will_retry = self.queue.fail(&job, worker_id, &stage, &message, self.max_attempts, self.backoff_ms).await?;
                 if !will_retry {
                     self.stats.skipped.fetch_add(1, Ordering::SeqCst);
                 }
@@ -475,18 +385,11 @@ impl ScannerService {
             file_id: String,
             relative_path: String,
         }
-        let rows = db::query!("SELECT file_id, relative_path FROM tracks WHERE file_id IN ({...file_ids})")
-            .select_as::<Row>()
-            .await?;
+        let rows = db::query!("SELECT file_id, relative_path FROM tracks WHERE file_id IN ({...file_ids})").select_as::<Row>().await?;
         Ok(rows.into_iter().map(|row| (row.file_id, row.relative_path)).collect())
     }
 
-    pub async fn list_jobs(
-        &self,
-        state: &str,
-        limit: u32,
-        cursor: Option<String>,
-    ) -> laravel::Result<(Vec<ScanJobDto>, Option<String>)> {
+    pub async fn list_jobs(&self, state: &str, limit: u32, cursor: Option<String>) -> laravel::Result<(Vec<ScanJobDto>, Option<String>)> {
         let jobs = self.queue.list(state, limit + 1, cursor).await?;
         let has_more = jobs.len() > limit as usize;
         let page: Vec<_> = jobs.into_iter().take(limit as usize).collect();
@@ -550,13 +453,7 @@ fn empty_summary() -> ScanLastDto {
         roots: 0,
         tracks: 0,
         queued: 0,
-        jobs: JobCountsDto {
-            pending: 0,
-            retrying: 0,
-            running: 0,
-            done: 0,
-            skipped: 0,
-        },
+        jobs: JobCountsDto { pending: 0, retrying: 0, running: 0, done: 0, skipped: 0 },
     }
 }
 

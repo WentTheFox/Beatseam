@@ -27,10 +27,10 @@ impl UiHost for FixtureHost {
         if !query.is_empty()
             && let Some(playlist) = &mut model.playlist
         {
-            playlist.track_list.rows.retain(|row| {
-                row.title.to_lowercase().contains(&query)
-                    || row.subtitle.as_deref().is_some_and(|s| s.to_lowercase().contains(&query))
-            });
+            playlist
+                .track_list
+                .rows
+                .retain(|row| row.title.to_lowercase().contains(&query) || row.subtitle.as_deref().is_some_and(|s| s.to_lowercase().contains(&query)));
         }
         model
     }
@@ -72,15 +72,9 @@ fn main() {
                 Cow::Borrowed(include_bytes!("../../beatseam-ui/assets/fonts/IBMPlexSans-SemiBold.ttf").as_slice()),
             ])
             .expect("bundled fonts");
-        let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), || {
-            gpui_platform::current_headless_renderer()
-        });
+        let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), || gpui_platform::current_headless_renderer());
         let host = FixtureHost { fixture, search: String::new() };
-        let window = cx
-            .open_window(size(px(viewport.width), px(viewport.height)), |_, cx| {
-                BeatseamAppView::create(host, cx)
-            })
-            .expect("open headless window");
+        let window = cx.open_window(size(px(viewport.width), px(viewport.height)), |_, cx| BeatseamAppView::create(host, cx)).expect("open headless window");
         cx.run_until_parked();
         if let Ok(Some(tree)) = window.update(&mut cx, |_, window, _| window.debug_a11y_tree_json()) {
             let _ = std::fs::write(out.join(format!("{stem}.a11y.json")), tree);

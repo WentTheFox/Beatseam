@@ -59,12 +59,7 @@ impl TagReader for LoftyTagReader {
         let tagged = probe.read().ok()?;
         // No supported tag found (or a malformed one) is "no metadata for this file", not a failure.
         let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
-        Some(ParsedTags {
-            title: clean(tag.title().as_deref()),
-            artists: artists(tag),
-            album: clean(tag.album().as_deref()),
-            cover_art: cover_art(tag),
-        })
+        Some(ParsedTags { title: clean(tag.title().as_deref()), artists: artists(tag), album: clean(tag.album().as_deref()), cover_art: cover_art(tag) })
     }
 }
 
@@ -111,7 +106,10 @@ mod tests {
     #[test]
     fn reads_title_artist_and_album_from_a_real_id3v2_3_tag() {
         let tags = LoftyTagReader.read_tags(&mp3_with_id3v2(Some("Song Title"), Some("The Artist"), Some("Great Album"), None)).expect("tags");
-        assert_eq!((tags.title.as_deref(), tags.artists.as_slice(), tags.album.as_deref()), (Some("Song Title"), ["The Artist".to_string()].as_slice(), Some("Great Album")));
+        assert_eq!(
+            (tags.title.as_deref(), tags.artists.as_slice(), tags.album.as_deref()),
+            (Some("Song Title"), ["The Artist".to_string()].as_slice(), Some("Great Album"))
+        );
         assert_eq!(tags.cover_art, None);
     }
 
@@ -157,9 +155,13 @@ mod tests {
         let bytes = mp3_with_id3v2(Some("Song Title"), Some("The Artist"), Some("Great Album"), None);
         assert!(bytes.iter().all(|b| *b < 0x80));
         let text = String::from_utf8(bytes).unwrap();
-        let service = MetadataService::new(Arc::new(MemoryFileAccess::new([("a.mp3", text.as_str())])), Arc::new(MemoryLibraryStore::new()), Arc::new(LoftyTagReader));
+        let service =
+            MetadataService::new(Arc::new(MemoryFileAccess::new([("a.mp3", text.as_str())])), Arc::new(MemoryLibraryStore::new()), Arc::new(LoftyTagReader));
         let file = FileRef { id: "a".into(), name: "a.mp3".into(), relative_path: "a.mp3".into(), size_bytes: text.len() as u64, last_modified_ms: 5.0 };
         let metadata = block_on(service.ensure_track_metadata(&file, false)).unwrap();
-        assert_eq!((metadata.title.as_deref(), metadata.artists.as_slice(), metadata.album.as_deref()), (Some("Song Title"), ["The Artist".to_string()].as_slice(), Some("Great Album")));
+        assert_eq!(
+            (metadata.title.as_deref(), metadata.artists.as_slice(), metadata.album.as_deref()),
+            (Some("Song Title"), ["The Artist".to_string()].as_slice(), Some("Great Album"))
+        );
     }
 }

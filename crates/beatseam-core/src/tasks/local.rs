@@ -4,8 +4,8 @@
 use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::ThreadId;
 
@@ -70,8 +70,7 @@ impl LocalRuntime {
         self.now_ms.set(now_ms);
         let due: Vec<Waker> = {
             let mut timers = self.timers.borrow_mut();
-            let (due, later): (Vec<_>, Vec<_>) =
-                timers.drain(..).partition(|(at, _)| *at <= now_ms);
+            let (due, later): (Vec<_>, Vec<_>) = timers.drain(..).partition(|(at, _)| *at <= now_ms);
             *timers = later;
             due.into_iter().map(|(_, waker)| waker).collect()
         };
@@ -125,8 +124,7 @@ impl LocalRuntime {
                     polled = true;
                     let waker = Waker::from(flag);
                     self.polling.store(true, Ordering::SeqCst);
-                    let done =
-                        future.as_mut().poll(&mut Context::from_waker(&waker)) == Poll::Ready(());
+                    let done = future.as_mut().poll(&mut Context::from_waker(&waker)) == Poll::Ready(());
                     self.polling.store(false, Ordering::SeqCst);
                     let mut tasks = self.tasks.borrow_mut();
                     if done {
@@ -153,7 +151,12 @@ impl Runtime for LocalRuntime {
     fn spawn(&self, future: Pin<Box<dyn Future<Output = ()>>>) {
         self.tasks.borrow_mut().push(Task {
             future: Some(future),
-            woken: Arc::new(Flag { woken: AtomicBool::new(true), owner: std::thread::current().id(), notify: self.notify.clone(), polling: self.polling.clone() }),
+            woken: Arc::new(Flag {
+                woken: AtomicBool::new(true),
+                owner: std::thread::current().id(),
+                notify: self.notify.clone(),
+                polling: self.polling.clone(),
+            }),
             finished: false,
         });
     }
@@ -161,11 +164,7 @@ impl Runtime for LocalRuntime {
     fn sleep(&self, millis: u64) -> Pin<Box<dyn Future<Output = ()>>> {
         let at = self.now_ms.get() + millis;
         // `Rc` to the runtime isn't available from `&self`; the timer list is reached through a pointer-free handle instead.
-        Box::pin(Sleep {
-            at,
-            runtime: self as *const LocalRuntime,
-            registered: false,
-        })
+        Box::pin(Sleep { at, runtime: self as *const LocalRuntime, registered: false })
     }
 
     fn now_ms(&self) -> u64 {
@@ -189,10 +188,7 @@ impl Future for Sleep {
             return Poll::Ready(());
         }
         if !self.registered {
-            runtime
-                .timers
-                .borrow_mut()
-                .push((self.at, cx.waker().clone()));
+            runtime.timers.borrow_mut().push((self.at, cx.waker().clone()));
             self.registered = true;
         }
         Poll::Pending

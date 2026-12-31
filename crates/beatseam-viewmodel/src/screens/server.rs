@@ -78,13 +78,14 @@ pub fn build_server_sign_in(input: &ServerSignInInput) -> ServerSignInModel {
             busy: false,
         };
     }
-    let awaiting = (input.phase == SignInPhase::AwaitingApproval).then(|| input.pending_code.clone()).flatten().map(|(user_code, verification_uri)| DeviceCodeView {
-        user_code,
-        hint: "Approve this device in a browser where you're signed in to your server, using the code above.",
-        open_page: Control::new("Open the sign-in page", None, Action::OpenApprovalPage { url: verification_uri.clone() }),
-        verification_uri,
-        waiting_label: "Waiting for approval.",
-    });
+    let awaiting =
+        (input.phase == SignInPhase::AwaitingApproval).then(|| input.pending_code.clone()).flatten().map(|(user_code, verification_uri)| DeviceCodeView {
+            user_code,
+            hint: "Approve this device in a browser where you're signed in to your server, using the code above.",
+            open_page: Control::new("Open the sign-in page", None, Action::OpenApprovalPage { url: verification_uri.clone() }),
+            verification_uri,
+            waiting_label: "Waiting for approval.",
+        });
     let address_trimmed = input.address.trim();
     let show_button = match input.phase {
         SignInPhase::Idle | SignInPhase::Denied | SignInPhase::Expired | SignInPhase::Failed => true,
@@ -152,7 +153,8 @@ pub fn build_onboarding(input: &OnboardingInput, colors: crate::tokens::Colors) 
             create_account: Control::new("Create the first account", None, Action::CreateFirstAccount { url: "/setup".into() }),
         }),
         sign_in: (!input.setup_required).then_some(sign_in),
-        create_account_link: create_account_url.map(|url| Control::new("New server with no accounts yet? Create the first account in a browser", None, Action::CreateFirstAccount { url })),
+        create_account_link: create_account_url
+            .map(|url| Control::new("New server with no accounts yet? Create the first account in a browser", None, Action::CreateFirstAccount { url })),
         use_local_folders: Control::new("Use folders on this device instead", None, Action::UseLocalFolders),
         footnote: "You can connect a server later from Settings.",
         colors,
@@ -255,13 +257,20 @@ mod tests {
     fn onboarding_derives_the_setup_link_from_the_typed_address() {
         let mut inp = input();
         inp.address = "music.example.com".into();
-        let model = build_onboarding(&OnboardingInput { sign_in: inp.clone(), setup_required: false }, crate::tokens::colors_for(beatseam_app::ThemeMode::Light, "glaucous"));
+        let model = build_onboarding(
+            &OnboardingInput { sign_in: inp.clone(), setup_required: false },
+            crate::tokens::colors_for(beatseam_app::ThemeMode::Light, "glaucous"),
+        );
         assert_eq!(model.title, "Welcome to Beatseam");
         assert!(model.setup_required.is_none());
         assert_eq!(model.create_account_link.as_ref().unwrap().action, Action::CreateFirstAccount { url: "https://music.example.com/setup".into() });
-        let browser = build_onboarding(&OnboardingInput { sign_in: ServerSignInInput { uses_browser_session: true, ..inp.clone() }, setup_required: false }, crate::tokens::colors_for(beatseam_app::ThemeMode::Light, "glaucous"));
+        let browser = build_onboarding(
+            &OnboardingInput { sign_in: ServerSignInInput { uses_browser_session: true, ..inp.clone() }, setup_required: false },
+            crate::tokens::colors_for(beatseam_app::ThemeMode::Light, "glaucous"),
+        );
         assert!(browser.create_account_link.is_none());
-        let setup = build_onboarding(&OnboardingInput { sign_in: inp, setup_required: true }, crate::tokens::colors_for(beatseam_app::ThemeMode::Light, "glaucous"));
+        let setup =
+            build_onboarding(&OnboardingInput { sign_in: inp, setup_required: true }, crate::tokens::colors_for(beatseam_app::ThemeMode::Light, "glaucous"));
         assert!(setup.sign_in.is_none());
         assert_eq!(setup.setup_required.as_ref().unwrap().create_account.label, "Create the first account");
     }
@@ -269,10 +278,28 @@ mod tests {
     #[test]
     fn server_screen_shows_account_status_or_the_sign_in_form() {
         let extras = AppExtras { now_ms: 10_000_000.0, ..Default::default() };
-        let inactive = ServerStatus { active: false, url: String::new(), user_name: None, is_admin: None, last_synced_at_ms: None, syncing: false, offline: false, error: None };
+        let inactive = ServerStatus {
+            active: false,
+            url: String::new(),
+            user_name: None,
+            is_admin: None,
+            last_synced_at_ms: None,
+            syncing: false,
+            offline: false,
+            error: None,
+        };
         let model = build_server_screen(&inactive, &input(), &extras);
         assert!(model.active.is_none() && model.sign_in.is_some());
-        let active = ServerStatus { active: true, url: "https://music.example.com".into(), user_name: Some("fox".into()), is_admin: Some(true), last_synced_at_ms: Some(9_800_000.0), syncing: false, offline: false, error: None };
+        let active = ServerStatus {
+            active: true,
+            url: "https://music.example.com".into(),
+            user_name: Some("fox".into()),
+            is_admin: Some(true),
+            last_synced_at_ms: Some(9_800_000.0),
+            syncing: false,
+            offline: false,
+            error: None,
+        };
         let model = build_server_screen(&active, &input(), &extras);
         let account = model.active.unwrap();
         assert_eq!(account.user_name, "fox");

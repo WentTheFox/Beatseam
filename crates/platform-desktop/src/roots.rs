@@ -37,19 +37,13 @@ pub struct PersistentRoots {
 impl PersistentRoots {
     /// Loads the persisted list from `file` (a missing or unreadable file just means "no folders yet").
     pub fn load(file: &Path) -> Self {
-        let roots = std::fs::read_to_string(file)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+        let roots = std::fs::read_to_string(file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
         Self { file: Some(file.to_owned()), roots }
     }
 
     /// Registers every persisted folder with `files`, returning the granted roots that still exist on disk.
     pub fn apply(&self, files: &StdFileAccess) -> Vec<GrantedRoot> {
-        self.roots
-            .iter()
-            .filter_map(|root| files.add_root(&root.path, None, kind_parse(&root.kind)).ok())
-            .collect()
+        self.roots.iter().filter_map(|root| files.add_root(&root.path, None, kind_parse(&root.kind)).ok()).collect()
     }
 
     pub fn is_empty(&self) -> bool {

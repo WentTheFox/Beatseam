@@ -10,7 +10,17 @@ use crate::widgets::{button, control_icon_button, icon, part};
 pub fn Playlist(model: RwSignal<AppViewModel>) -> impl IntoView {
     // The header, search box and list are separate parts, so typing keeps its focus and the list its scroll.
     let header = part(model, |m| {
-        m.playlist.as_ref().map(|p| (p.title.clone(), p.root_name.clone(), p.back.clone(), p.toolbar_extra.clone(), p.track_list.toolbar.clone(), p.track_list.selected_count_label.clone(), p.add_track_dialog_action.clone()))
+        m.playlist.as_ref().map(|p| {
+            (
+                p.title.clone(),
+                p.root_name.clone(),
+                p.back.clone(),
+                p.toolbar_extra.clone(),
+                p.track_list.toolbar.clone(),
+                p.track_list.selected_count_label.clone(),
+                p.add_track_dialog_action.clone(),
+            )
+        })
     });
     let open = part(model, |m| m.playlist.as_ref().map(|p| (p.root_id.clone(), p.playlist_id.clone(), p.track_list.search_placeholder)));
     let rows = part(model, |m| m.playlist.as_ref().map(|p| p.track_list.rows.clone()).unwrap_or_default());

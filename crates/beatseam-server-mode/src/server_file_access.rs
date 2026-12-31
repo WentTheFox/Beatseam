@@ -2,11 +2,11 @@ use std::future::Future;
 
 use std::sync::Arc;
 
-use beatseam_core::offline::LocalMatches;
 use beatseam_core::audio::MediaBytes;
 use beatseam_core::file_access::{CallOptions, DirectoryEntry, FileAccess, FileAccessError, FileRef, GrantedRoot, LyricsAnswer, RootKind};
-use beatseam_core::offline::{BackendError, OfflineBackend, OfflineLibrary, OfflineRuntime, OfflineSource};
 use beatseam_core::library_store::LibraryStore;
+use beatseam_core::offline::LocalMatches;
+use beatseam_core::offline::{BackendError, OfflineBackend, OfflineLibrary, OfflineRuntime, OfflineSource};
 
 /// An operation that only makes sense with local folders (granting a folder, editing an .m3u8 in place, ...).
 pub fn unsupported(what: &str) -> FileAccessError {
@@ -107,9 +107,10 @@ impl<V: ServerLink, O: OfflineAccess> FileAccess for ServerFileAccess<V, O> {
             return Ok(stored);
         }
         if self.offline.fetch_for_playback(&file.id).await
-            && let Some(kept) = self.offline.read(&file.id).await.map_err(|e| FileAccessError::Io(e.0))? {
-                return Ok(kept);
-            }
+            && let Some(kept) = self.offline.read(&file.id).await.map_err(|e| FileAccessError::Io(e.0))?
+        {
+            return Ok(kept);
+        }
         self.link.stream_bytes(&file.id).await
     }
 
@@ -162,7 +163,11 @@ impl<L: FileAccess, V: ServerLink, O: OfflineAccess> FileAccess for ModeAwareFil
     }
 
     async fn list_directory(&self, root_id: &str, relative_path: Option<&str>, opts: CallOptions) -> Result<Vec<DirectoryEntry>, FileAccessError> {
-        if self.active() { self.server.list_directory(root_id, relative_path, opts).await } else { self.local.list_directory(root_id, relative_path, opts).await }
+        if self.active() {
+            self.server.list_directory(root_id, relative_path, opts).await
+        } else {
+            self.local.list_directory(root_id, relative_path, opts).await
+        }
     }
 
     async fn open_media(&self, file: &FileRef) -> Option<Box<dyn MediaBytes>> {
@@ -196,7 +201,11 @@ impl<L: FileAccess, V: ServerLink, O: OfflineAccess> FileAccess for ModeAwareFil
     }
 
     async fn write_file_text(&self, root_id: &str, relative_path: &str, contents: &str) -> Result<(), FileAccessError> {
-        if self.active() { self.server.write_file_text(root_id, relative_path, contents).await } else { self.local.write_file_text(root_id, relative_path, contents).await }
+        if self.active() {
+            self.server.write_file_text(root_id, relative_path, contents).await
+        } else {
+            self.local.write_file_text(root_id, relative_path, contents).await
+        }
     }
 
     /// Only meaningful for local folders (and the legacy web server): metadata comes from the sync in server mode.
@@ -284,13 +293,44 @@ mod tests {
             use beatseam_core::metadata::TrackMetadata;
 
             let store = MemoryLibraryStore::new();
-            store.upsert_track(TrackRecord { file_id: "s:a".into(), root_id: "server".into(), relative_path: "a.mp3".into(), size_bytes: 5, last_modified_ms: 0.0, missing: false }).await.unwrap();
-            store.put_metadata(TrackMetadata { file_id: "s:a".into(), title: None, artists: Vec::new(), album: None, duration_seconds: None, size_bytes: 5, last_modified_ms: 0.0, parser_version: 1, content_hash: Some("local".into()) }).await.unwrap();
-            let folder = || MemoryFileAccess::new([("music/a.mp3", "local")]).with_roots([GrantedRoot { id: "root".into(), display_name: "music".into(), kind: RootKind::Library, removable: true }]);
+            store
+                .upsert_track(TrackRecord {
+                    file_id: "s:a".into(),
+                    root_id: "server".into(),
+                    relative_path: "a.mp3".into(),
+                    size_bytes: 5,
+                    last_modified_ms: 0.0,
+                    missing: false,
+                })
+                .await
+                .unwrap();
+            store
+                .put_metadata(TrackMetadata {
+                    file_id: "s:a".into(),
+                    title: None,
+                    artists: Vec::new(),
+                    album: None,
+                    duration_seconds: None,
+                    size_bytes: 5,
+                    last_modified_ms: 0.0,
+                    parser_version: 1,
+                    content_hash: Some("local".into()),
+                })
+                .await
+                .unwrap();
+            let folder = || {
+                MemoryFileAccess::new([("music/a.mp3", "local")]).with_roots([GrantedRoot {
+                    id: "root".into(),
+                    display_name: "music".into(),
+                    kind: RootKind::Library,
+                    removable: true,
+                }])
+            };
             let matches = Arc::new(LocalMatches::default());
             matches.refresh(&store, &folder(), &["server".to_owned()], |_| async { Some("local".to_owned()) }).await.unwrap();
 
-            let access = ModeAwareFileAccess::new(folder(), Link { active: Rc::new(Cell::new(true)), streamed: Rc::default() }, NoOffline).with_local_matches(matches);
+            let access =
+                ModeAwareFileAccess::new(folder(), Link { active: Rc::new(Cell::new(true)), streamed: Rc::default() }, NoOffline).with_local_matches(matches);
             let file = FileRef { id: "s:a".into(), name: "a.mp3".into(), relative_path: "a.mp3".into(), size_bytes: 5, last_modified_ms: 0.0 };
             assert_eq!(access.read_file_bytes(&file, CallOptions::default()).await.unwrap(), b"local");
         });
@@ -325,10 +365,19 @@ mod tests {
     #[test]
     fn folder_operations_are_refused_in_server_mode_with_a_message() {
         let (fa, _) = setup(false, false);
-        assert_eq!(block_on(fa.request_root(RootKind::Library)).unwrap_err().to_string(), "Adding a folder isn't available while the library comes from a server");
+        assert_eq!(
+            block_on(fa.request_root(RootKind::Library)).unwrap_err().to_string(),
+            "Adding a folder isn't available while the library comes from a server"
+        );
         assert_eq!(block_on(fa.revoke_root("x")).unwrap_err().to_string(), "Removing a folder isn't available while the library comes from a server");
-        assert_eq!(block_on(fa.read_file_text(&file(), CallOptions::default())).unwrap_err().to_string(), "Reading lyrics files isn't available while the library comes from a server");
-        assert_eq!(block_on(fa.write_file_text("r", "p", "c")).unwrap_err().to_string(), "Editing playlist files isn't available while the library comes from a server");
+        assert_eq!(
+            block_on(fa.read_file_text(&file(), CallOptions::default())).unwrap_err().to_string(),
+            "Reading lyrics files isn't available while the library comes from a server"
+        );
+        assert_eq!(
+            block_on(fa.write_file_text("r", "p", "c")).unwrap_err().to_string(),
+            "Editing playlist files isn't available while the library comes from a server"
+        );
         assert_eq!(block_on(fa.list_directory("r", None, CallOptions::default())).unwrap(), vec![]);
     }
 }

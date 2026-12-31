@@ -1,7 +1,7 @@
 //! Decoding to f32 PCM with symphonia: a whole file at once, or a stream that playback can start on early.
 
-use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::collections::{HashMap, VecDeque};
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::task::{Poll, Waker};
 
@@ -9,9 +9,9 @@ use beatseam_core::audio::{DecodedAudio, MediaBytes, PcmStream};
 use symphonia::core::audio::sample::Sample;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error;
-use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::formats::TrackType;
 use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::Timestamp;
@@ -74,11 +74,15 @@ impl Decoding {
         if let Some(extension) = extension {
             hint.with_extension(extension);
         }
-        let format = symphonia::default::get_probe().probe(&hint, stream, FormatOptions::default(), MetadataOptions::default()).map_err(|e| format!("Couldn't read this audio file: {e}"))?;
+        let format = symphonia::default::get_probe()
+            .probe(&hint, stream, FormatOptions::default(), MetadataOptions::default())
+            .map_err(|e| format!("Couldn't read this audio file: {e}"))?;
         let track = format.default_track(TrackType::Audio).ok_or("The file has no audio track")?;
         let (track_id, declared_frames) = (track.id, track.num_frames);
         let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or("The file's first track is not audio")?;
-        let decoder = symphonia::default::get_codecs().make_audio_decoder(params, &AudioDecoderOptions::default()).map_err(|e| format!("No decoder for this audio format: {e}"))?;
+        let decoder = symphonia::default::get_codecs()
+            .make_audio_decoder(params, &AudioDecoderOptions::default())
+            .map_err(|e| format!("No decoder for this audio format: {e}"))?;
         Ok(Self { format, decoder, track_id, declared_frames, untrimmed: false })
     }
 
@@ -325,7 +329,9 @@ fn stream_from_start(mut decoding: Decoding, extension: Option<&str>, mut spare:
     let mut delivered = false;
     let (mut samples, mut written, mut recent) = (Vec::new(), 0, VecDeque::new());
     // The caller dropped its future: before there was anything to hand over, or without ever taking it.
-    let abandoned = |slot: &Arc<Mutex<Slot>>, delivered: bool| Arc::strong_count(slot) == 1 && (!delivered || slot.lock().unwrap_or_else(PoisonError::into_inner).outcome.is_some());
+    let abandoned = |slot: &Arc<Mutex<Slot>>, delivered: bool| {
+        Arc::strong_count(slot) == 1 && (!delivered || slot.lock().unwrap_or_else(PoisonError::into_inner).outcome.is_some())
+    };
     let result = loop {
         let chunk = match decoding.next(&mut samples) {
             Ok(Some(chunk)) => chunk,

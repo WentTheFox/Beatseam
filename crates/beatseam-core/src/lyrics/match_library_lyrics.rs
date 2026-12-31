@@ -60,7 +60,13 @@ struct Pass {
 /// A failure past the start (a lyrics root that vanished, a store write error) is returned. A lapsed browser grant, which
 /// can't be re-requested from this background pass, just skips the run quietly; it picks back up once something
 /// gesture-adjacent re-grants access.
-pub async fn match_library_lyrics<F, S, I>(loader: &LyricsLoader<F, S>, idle: &I, scopes: &[LyricsScope], tracks: Vec<TrackRecord>, mut options: MatchLibraryLyricsOptions<'_>) -> Result<(), LibraryError>
+pub async fn match_library_lyrics<F, S, I>(
+    loader: &LyricsLoader<F, S>,
+    idle: &I,
+    scopes: &[LyricsScope],
+    tracks: Vec<TrackRecord>,
+    mut options: MatchLibraryLyricsOptions<'_>,
+) -> Result<(), LibraryError>
 where
     F: FileAccess,
     S: LibraryStore,
@@ -194,19 +200,30 @@ where
     let failure: Arc<Mutex<Option<LibraryError>>> = Arc::new(Mutex::new(None));
     let record = failure.clone();
     queue
-        .run_joinable_task(TaskOptions::new("lyrics-match", "Matching lyrics", TaskPriority::Background), join_key, tracks.clone(), move |context, registrar| async move {
-            let reporter = context.clone();
-            let mut forward = move |matched: usize, processed: usize, total: usize| {
-                reporter.report_progress(TaskProgress { detail: String::new(), current: processed as u64, total: total as u64 });
-                if let Some(user) = &on_progress {
-                    (user.lock().unwrap())(matched, processed, total);
+        .run_joinable_task(
+            TaskOptions::new("lyrics-match", "Matching lyrics", TaskPriority::Background),
+            join_key,
+            tracks.clone(),
+            move |context, registrar| async move {
+                let reporter = context.clone();
+                let mut forward = move |matched: usize, processed: usize, total: usize| {
+                    reporter.report_progress(TaskProgress { detail: String::new(), current: processed as u64, total: total as u64 });
+                    if let Some(user) = &on_progress {
+                        (user.lock().unwrap())(matched, processed, total);
+                    }
+                };
+                let options = MatchLibraryLyricsOptions {
+                    on_progress: Some(&mut forward),
+                    skip_file_ids,
+                    checkpoint: Some(&context),
+                    extend: Some(registrar),
+                    ..Default::default()
+                };
+                if let Err(error) = match_library_lyrics(&loader, &*idle, &scopes, tracks, options).await {
+                    *record.lock().unwrap() = Some(error);
                 }
-            };
-            let options = MatchLibraryLyricsOptions { on_progress: Some(&mut forward), skip_file_ids, checkpoint: Some(&context), extend: Some(registrar), ..Default::default() };
-            if let Err(error) = match_library_lyrics(&loader, &*idle, &scopes, tracks, options).await {
-                *record.lock().unwrap() = Some(error);
-            }
-        })
+            },
+        )
         .await;
     let result = failure.lock().unwrap().take();
     result.map_or(Ok(()), Err)
@@ -234,7 +251,11 @@ mod tests {
         Arc::new(LyricsLoader::new(Arc::new(MemoryFileAccess::new(files.iter().copied())), Arc::new(MemoryLibraryStore::new()), || 0))
     }
 
-    fn run(l: &LyricsLoader<MemoryFileAccess, MemoryLibraryStore>, tracks: Vec<TrackRecord>, options: MatchLibraryLyricsOptions<'_>) -> Result<(), LibraryError> {
+    fn run(
+        l: &LyricsLoader<MemoryFileAccess, MemoryLibraryStore>,
+        tracks: Vec<TrackRecord>,
+        options: MatchLibraryLyricsOptions<'_>,
+    ) -> Result<(), LibraryError> {
         block_on(match_library_lyrics(l, &ImmediateIdle, &scope(), tracks, options))
     }
 
@@ -246,7 +267,17 @@ mod tests {
         let mut on_progress = |m: usize, p: usize, t: usize| progress.push((m, p, t));
         let mut on_anomaly = || anomalies += 1;
         let mut on_settled = |m: usize, t: usize| settled = Some((m, t));
-        run(&l, tracks, MatchLibraryLyricsOptions { on_progress: Some(&mut on_progress), on_anomaly: Some(&mut on_anomaly), on_settled: Some(&mut on_settled), ..Default::default() }).unwrap();
+        run(
+            &l,
+            tracks,
+            MatchLibraryLyricsOptions {
+                on_progress: Some(&mut on_progress),
+                on_anomaly: Some(&mut on_anomaly),
+                on_settled: Some(&mut on_settled),
+                ..Default::default()
+            },
+        )
+        .unwrap();
 
         assert_eq!(block_on(l.store().get_lyrics_assignment("t1")).unwrap().as_deref(), Some("A.lrc"));
         assert_eq!(block_on(l.store().get_lyrics_assignment("t2")).unwrap().as_deref(), Some("B.lrc"));
@@ -276,7 +307,12 @@ mod tests {
         run(
             &l,
             vec![track("t1", "A.mp3"), track("t2", "B.mp3"), track("t3", "C.mp3")],
-            MatchLibraryLyricsOptions { on_progress: Some(&mut on_progress), get_priority_file_ids: Some(&priority), skip_file_ids: vec!["t2".into()], ..Default::default() },
+            MatchLibraryLyricsOptions {
+                on_progress: Some(&mut on_progress),
+                get_priority_file_ids: Some(&priority),
+                skip_file_ids: vec!["t2".into()],
+                ..Default::default()
+            },
         )
         .unwrap();
         assert_eq!(block_on(l.store().get_lyrics_assignment("t3")).unwrap().as_deref(), Some("C.lrc"));
@@ -328,7 +364,11 @@ mod tests {
 
     #[test]
     fn a_lapsed_browser_grant_skips_the_run_quietly() {
-        let l = LyricsLoader::new(Arc::new(BrokenListing(FileAccessError::PermissionPending { root_display_name: "Lyrics".into() })), Arc::new(MemoryLibraryStore::new()), || 0);
+        let l = LyricsLoader::new(
+            Arc::new(BrokenListing(FileAccessError::PermissionPending { root_display_name: "Lyrics".into() })),
+            Arc::new(MemoryLibraryStore::new()),
+            || 0,
+        );
         assert_eq!(block_on(match_library_lyrics(&l, &ImmediateIdle, &scope(), vec![track("t", "a.mp3")], Default::default())), Ok(()));
     }
 
@@ -387,7 +427,9 @@ mod tests {
         }));
         let q = queue.clone();
         let l2 = l.clone();
-        let result = pool.spawn(async move { match_library_lyrics_queued(&q, l2, Arc::new(ImmediateIdle), scope(), vec![track("t", "A.mp3")], vec![], Some(on_progress)).await });
+        let result = pool.spawn(async move {
+            match_library_lyrics_queued(&q, l2, Arc::new(ImmediateIdle), scope(), vec![track("t", "A.mp3")], vec![], Some(on_progress)).await
+        });
         pool.run_until_stalled();
         assert_eq!(result.take(), Some(Ok(())));
         assert_eq!(calls.load(Ordering::SeqCst), 1);

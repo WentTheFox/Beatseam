@@ -290,7 +290,14 @@ fn load_playlist_resumes_a_persisted_shuffle_order_and_leaves_the_track_paused()
     let f = fixture();
     f.player.set_shuffle(true);
     let p = f.player.clone();
-    f.run(async move { p.load_playlist(ids(&["a", "b", "c", "d"]), Some("b"), PlaylistOptions { shuffle_order: Some(ids(&["d", "b", "a", "c"])), playlist_id: Some("pl".into()) }).await });
+    f.run(async move {
+        p.load_playlist(
+            ids(&["a", "b", "c", "d"]),
+            Some("b"),
+            PlaylistOptions { shuffle_order: Some(ids(&["d", "b", "a", "c"])), playlist_id: Some("pl".into()) },
+        )
+        .await
+    });
     assert_eq!(f.player.get_shuffle_order().unwrap(), ["b", "d", "a", "c"], "the persisted order, with the start track pinned on top");
     let state = f.player.get_state();
     assert_eq!((state.track.status, state.is_loading_for_playback), (TrackPlayerStatus::Stopped, false));
@@ -303,7 +310,9 @@ fn a_persisted_shuffle_order_drops_removed_tracks_and_shuffles_in_new_ones() {
     let f = fixture();
     f.player.set_shuffle(true);
     let p = f.player.clone();
-    f.run(async move { p.load_playlist(ids(&["a", "b", "c", "x"]), None, PlaylistOptions { shuffle_order: Some(ids(&["c", "gone", "a", "b"])), playlist_id: None }).await });
+    f.run(async move {
+        p.load_playlist(ids(&["a", "b", "c", "x"]), None, PlaylistOptions { shuffle_order: Some(ids(&["c", "gone", "a", "b"])), playlist_id: None }).await
+    });
     let order = f.player.get_shuffle_order().unwrap();
     assert_eq!(&order[..3], ["c", "a", "b"]);
     assert_eq!(order[3], "x");

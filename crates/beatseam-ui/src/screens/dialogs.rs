@@ -47,12 +47,7 @@ fn field(input: &Entity<TextInput>, palette: &Palette) -> gpui::Div {
     div().w_full().px(px(10.0)).rounded(px(8.0)).border_1().border_color(palette.border).bg(palette.surface).child(input.clone())
 }
 
-pub(crate) fn render_dialog<H: UiHost + 'static>(
-    dialog: &Dialog,
-    palette: &Palette,
-    weak: &WeakEntity<BeatseamAppView<H>>,
-    focus: &FocusHandle,
-) -> AnyElement {
+pub(crate) fn render_dialog<H: UiHost + 'static>(dialog: &Dialog, palette: &Palette, weak: &WeakEntity<BeatseamAppView<H>>, focus: &FocusHandle) -> AnyElement {
     let (title, confirm, enabled) = match dialog {
         Dialog::NewPlaylist(_) => ("New playlist", "Create", true),
         Dialog::RenamePlaylist(_) => ("Rename playlist", "Rename", true),

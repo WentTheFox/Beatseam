@@ -89,7 +89,13 @@ impl PcmStream {
         // Declared lengths can be estimates: leave room for a tenth more.
         let room = (self.expected_frames + self.expected_frames / 10).saturating_sub(start);
         let blocks = (0..(room as usize).div_ceil(BLOCK_FRAMES) + 16).map(|_| OnceLock::new()).collect();
-        let _ = self.segments[index].set(Segment { start: AtomicU64::new(start), ready: AtomicU64::new(0), state: AtomicU8::new(LIVE), blocks, pending: Mutex::default() });
+        let _ = self.segments[index].set(Segment {
+            start: AtomicU64::new(start),
+            ready: AtomicU64::new(0),
+            state: AtomicU8::new(LIVE),
+            blocks,
+            pending: Mutex::default(),
+        });
         Some(index)
     }
 

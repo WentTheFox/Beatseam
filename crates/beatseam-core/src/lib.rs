@@ -12,9 +12,9 @@
 uniffi::setup_scaffolding!();
 
 pub mod analysis;
-pub mod audio_engine;
 pub mod app_update;
 pub mod audio;
+pub mod audio_engine;
 pub mod crossfade;
 pub mod discord;
 pub mod file_access;

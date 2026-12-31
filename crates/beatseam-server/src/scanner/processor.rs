@@ -7,9 +7,7 @@ use beatseam_core::audio::DecodedAudio;
 use beatseam_core::file_access::{FileAccess as _, FileRef};
 use beatseam_core::js_compat::js_number;
 use beatseam_core::library_store::{AnalysisResult, LibraryStore as _, TrackRecord};
-use beatseam_core::metadata::{
-    METADATA_PARSER_VERSION, MetadataService, id3v2_tag_length, read_embedded_lyrics,
-};
+use beatseam_core::metadata::{METADATA_PARSER_VERSION, MetadataService, id3v2_tag_length, read_embedded_lyrics};
 use beatseam_tags::LoftyTagReader;
 use laravel::db;
 use tokio::io::AsyncReadExt as _;
@@ -35,14 +33,7 @@ pub fn to_file_ref(track: &TrackRecord) -> FileRef {
 }
 
 pub fn track_fingerprint(track: &TrackRecord) -> String {
-    format!(
-        "{}:{}:{}:{}:{}",
-        track.size_bytes,
-        js_number(track.last_modified_ms),
-        METADATA_PARSER_VERSION,
-        ANALYSIS_ALGORITHM_VERSION,
-        EMBEDDED_LYRICS_VERSION
-    )
+    format!("{}:{}:{}:{}:{}", track.size_bytes, js_number(track.last_modified_ms), METADATA_PARSER_VERSION, ANALYSIS_ALGORITHM_VERSION, EMBEDDED_LYRICS_VERSION)
 }
 
 pub struct Processor {
@@ -53,20 +44,13 @@ pub struct Processor {
 
 impl Processor {
     pub fn new(files: Arc<ServerFileAccess>, store: Arc<ServerStore>, fail_analysis: Vec<String>) -> Self {
-        Self {
-            files,
-            store,
-            fail_analysis,
-        }
+        Self { files, store, fail_analysis }
     }
 
     pub async fn read_metadata(&self, track: &TrackRecord) -> Result<(), String> {
         let file = to_file_ref(track);
         let service = MetadataService::new(self.files.clone(), self.store.clone(), Arc::new(LoftyTagReader));
-        let mut metadata = service
-            .ensure_track_metadata(&file, false)
-            .await
-            .map_err(|error| error.to_string())?;
+        let mut metadata = service.ensure_track_metadata(&file, false).await.map_err(|error| error.to_string())?;
         let mut changed = false;
         if metadata.duration_seconds.is_none() {
             let path = self.files.absolute_path_of(&file).await.map_err(|error| error.to_string())?;
@@ -87,10 +71,7 @@ impl Processor {
             }
         }
         if changed {
-            self.store
-                .put_metadata(metadata)
-                .await
-                .map_err(|error| error.to_string())?;
+            self.store.put_metadata(metadata).await.map_err(|error| error.to_string())?;
         }
         self.read_lyrics_from_tag(track).await
     }
@@ -105,12 +86,10 @@ impl Processor {
             size_bytes: i64,
             last_modified_ms: f64,
         }
-        let existing = db::query!(
-            "SELECT size_bytes, last_modified_ms FROM embedded_lyrics WHERE file_id = {file_id}"
-        )
-        .select_one_as::<ExistingRow>()
-        .await
-        .map_err(|error| error.to_string())?;
+        let existing = db::query!("SELECT size_bytes, last_modified_ms FROM embedded_lyrics WHERE file_id = {file_id}")
+            .select_one_as::<ExistingRow>()
+            .await
+            .map_err(|error| error.to_string())?;
         if let Some(existing) = &existing
             && existing.size_bytes == track.size_bytes as i64
             && existing.last_modified_ms == track.last_modified_ms
@@ -217,9 +196,7 @@ async fn decode_with_ffmpeg(absolute_path: &Path) -> Result<DecodedAudio, String
         left.push(l);
         right.push(r);
     }
-    Ok(DecodedAudio {
-        sample_rate: SAMPLE_RATE,
-        channel_data: vec![left, right], stream: None })
+    Ok(DecodedAudio { sample_rate: SAMPLE_RATE, channel_data: vec![left, right], stream: None })
 }
 
 async fn probe_duration_seconds(absolute_path: &Path) -> Option<f64> {

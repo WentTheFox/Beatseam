@@ -6,8 +6,8 @@
 use std::collections::HashMap;
 
 use beatseam_app::{
-    AppSettings, AppState, CoarsePlayback, LibraryRootData, NotificationEntry, NotificationKind, NotificationProgress,
-    NotificationStatus, PlaylistContext, SettingsState,
+    AppSettings, AppState, CoarsePlayback, LibraryRootData, NotificationEntry, NotificationKind, NotificationProgress, NotificationStatus, PlaylistContext,
+    SettingsState,
 };
 use beatseam_core::file_access::{GrantedRoot, RootKind};
 use beatseam_core::library_store::{LoopMode, PlaylistRecord, TrackRecord};
@@ -17,8 +17,8 @@ use beatseam_core::playback::{CrossfadeFileIds, PendingIncoming, PlaylistPlayerS
 use beatseam_server_mode::{RemotePlayback, ServerStatus};
 use beatseam_viewmodel::tokens;
 use beatseam_viewmodel::{
-    AppExtras, AppOptions, AppViewModel, LyricsSyncInput, OnboardingInput, ServerSignInInput, SignInPhase,
-    SyncInputModality, ThemeMode, ViewportTier, build_app,
+    AppExtras, AppOptions, AppViewModel, LyricsSyncInput, OnboardingInput, ServerSignInInput, SignInPhase, SyncInputModality, ThemeMode, ViewportTier,
+    build_app,
 };
 
 /// The fixed clock every fixture uses (2023-11-14T22:13:20Z in milliseconds).
@@ -132,12 +132,9 @@ impl FixtureKind {
 
     pub fn parity_tier(self) -> ParityTier {
         match self {
-            Self::EmptyLibrary
-            | Self::LibraryWithPlaylist
-            | Self::LongTrackList
-            | Self::NowPlayingLyrics
-            | Self::Crossfade
-            | Self::LyricsSync => ParityTier::Strict,
+            Self::EmptyLibrary | Self::LibraryWithPlaylist | Self::LongTrackList | Self::NowPlayingLyrics | Self::Crossfade | Self::LyricsSync => {
+                ParityTier::Strict
+            }
             Self::Restoring
             | Self::Onboarding
             | Self::SettingsLight
@@ -441,7 +438,17 @@ pub fn fixture(kind: FixtureKind, tier: ViewportTier) -> Fixture {
         }
     }
 
-    Fixture { kind, tier, state, live, extras, options, viewport: Viewport::for_tier(tier), font_family: FIXED_FONT_FAMILY, animation_time_ms: FIXED_ANIMATION_TIME_MS }
+    Fixture {
+        kind,
+        tier,
+        state,
+        live,
+        extras,
+        options,
+        viewport: Viewport::for_tier(tier),
+        font_family: FIXED_FONT_FAMILY,
+        animation_time_ms: FIXED_ANIMATION_TIME_MS,
+    }
 }
 
 // ---------------------------------------------------------------- seeded data
@@ -481,12 +488,7 @@ const ALBUMS: [&str; 6] = ["Fixture Nights", "Small Hours", "Signal / Noise", "N
 
 fn seed(index: usize) -> Seed {
     let title = format!("{}{}", TITLES[index % TITLES.len()], SUFFIXES[(index / TITLES.len()) % SUFFIXES.len()]);
-    Seed {
-        title,
-        artist: ARTISTS[index % ARTISTS.len()],
-        album: ALBUMS[index % ALBUMS.len()],
-        duration: 214.0 + ((index * 17) % 140) as f64,
-    }
+    Seed { title, artist: ARTISTS[index % ARTISTS.len()], album: ALBUMS[index % ALBUMS.len()], duration: 214.0 + ((index * 17) % 140) as f64 }
 }
 
 fn make_track(index: usize) -> TrackRecord {
@@ -655,7 +657,15 @@ fn base_state(tracks: Vec<TrackRecord>, playlists: Vec<PlaylistRecord>, theme: T
     state
 }
 
-fn make_live(current_index: Option<usize>, total_tracks: usize, status: TrackPlayerStatus, position: f64, duration: f64, loop_mode: LoopMode, shuffle_enabled: bool) -> PlaylistPlayerState {
+fn make_live(
+    current_index: Option<usize>,
+    total_tracks: usize,
+    status: TrackPlayerStatus,
+    position: f64,
+    duration: f64,
+    loop_mode: LoopMode,
+    shuffle_enabled: bool,
+) -> PlaylistPlayerState {
     PlaylistPlayerState {
         total_tracks,
         position: current_index.map_or(-1, |i| i as i64),

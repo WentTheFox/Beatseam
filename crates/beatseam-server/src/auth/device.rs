@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
-use beatseam_api::auth::{
-    DeviceCodeResultDto, DeviceLookupDto, DeviceTokenSummaryDto, DeviceWaitResultDto,
-};
+use beatseam_api::auth::{DeviceCodeResultDto, DeviceLookupDto, DeviceTokenSummaryDto, DeviceWaitResultDto};
 use laravel::db;
 use laravel::time::Timestamp;
 use tokio::sync::broadcast;
@@ -19,11 +17,7 @@ const TOKEN_PREFIX: &str = "bpd_";
 /// Same code however it's typed: case, dash and spaces don't matter.
 fn normalize_user_code(input: &str) -> String {
     let compact = normalize_recovery_code(input);
-    if compact.len() == 8 {
-        format!("{}-{}", &compact[..4], &compact[4..])
-    } else {
-        compact
-    }
+    if compact.len() == 8 { format!("{}-{}", &compact[..4], &compact[4..]) } else { compact }
 }
 
 pub struct DeviceService {
@@ -70,11 +64,7 @@ impl DeviceService {
         Self { auth, decisions }
     }
 
-    pub async fn request_code(
-        &self,
-        device_name: &str,
-        request: &laravel::http::Request,
-    ) -> laravel::Result<DeviceCodeResultDto> {
+    pub async fn request_code(&self, device_name: &str, request: &laravel::http::Request) -> laravel::Result<DeviceCodeResultDto> {
         let device_code = generate_token(32);
         let device_code_hash = hash_token(&device_code);
         let now = clock::now_ms();
@@ -94,8 +84,7 @@ impl DeviceService {
             match inserted {
                 Ok(_) => {
                     let origin = self.auth.config().request_origin(request);
-                    let expires_in_seconds =
-                        (self.auth.config().device_code_ttl_ms as f64 / 1000.0).round();
+                    let expires_in_seconds = (self.auth.config().device_code_ttl_ms as f64 / 1000.0).round();
                     return Ok(DeviceCodeResultDto {
                         verification_uri: format!("{origin}/device?code={user_code}"),
                         device_code,
@@ -112,10 +101,7 @@ impl DeviceService {
 
     pub async fn lookup(&self, user_code: &str) -> laravel::Result<DeviceLookupDto> {
         let grant = self.find_pending(user_code).await?;
-        Ok(DeviceLookupDto {
-            device_name: grant.device_name,
-            requested_at_ms: ms(grant.created_at) as f64,
-        })
+        Ok(DeviceLookupDto { device_name: grant.device_name, requested_at_ms: ms(grant.created_at) as f64 })
     }
 
     pub async fn decide(&self, user_code: &str, approve: bool, user_id: &str) -> laravel::Result<()> {
@@ -139,22 +125,16 @@ impl DeviceService {
         if affected != 1 {
             return Err(ApiFailure::not_found("That sign-in request is no longer open").into());
         }
-        tracing::info!(
-            "{} device sign-in \"{}\" for user {user_id}",
-            if approve { "Approved" } else { "Denied" },
-            grant.device_name
-        );
+        tracing::info!("{} device sign-in \"{}\" for user {user_id}", if approve { "Approved" } else { "Denied" }, grant.device_name);
         let _ = self.decisions.send(grant.id);
         Ok(())
     }
 
     async fn find_pending(&self, user_code: &str) -> laravel::Result<PendingGrant> {
         let user_code = normalize_user_code(user_code);
-        let grant = db::query!(
-            "SELECT id, status, expires_at, device_name, created_at FROM device_grants WHERE user_code = {user_code}"
-        )
-        .select_one_as::<PendingGrant>()
-        .await?;
+        let grant = db::query!("SELECT id, status, expires_at, device_name, created_at FROM device_grants WHERE user_code = {user_code}")
+            .select_one_as::<PendingGrant>()
+            .await?;
         let now = clock::now_ms();
         let Some(grant) = grant.filter(|grant| grant.status == "pending" && ms(grant.expires_at) > now) else {
             return Err(ApiFailure::not_found("That code is not valid or has expired").into());
@@ -188,11 +168,9 @@ impl DeviceService {
     }
 
     async fn resolve(&self, hash: &str) -> laravel::Result<Resolved> {
-        let grant = db::query!(
-            "SELECT id, status, user_id, device_name, expires_at FROM device_grants WHERE device_code_hash = {hash}"
-        )
-        .select_one_as::<GrantRow>()
-        .await?;
+        let grant = db::query!("SELECT id, status, user_id, device_name, expires_at FROM device_grants WHERE device_code_hash = {hash}")
+            .select_one_as::<GrantRow>()
+            .await?;
         let now = clock::now_ms();
         let Some(grant) = grant else {
             return Ok(Resolved::Done(DeviceWaitResultDto::Expired));
@@ -213,11 +191,7 @@ impl DeviceService {
 
         // Approved: hand the token over exactly once.
         let id = &grant.id;
-        let affected = db::query!(
-            "UPDATE device_grants SET status = 'claimed' WHERE id = {id} AND status = 'approved'"
-        )
-        .update()
-        .await?;
+        let affected = db::query!("UPDATE device_grants SET status = 'claimed' WHERE id = {id} AND status = 'approved'").update().await?;
         if affected != 1 {
             return Ok(Resolved::Done(DeviceWaitResultDto::Expired));
         }
@@ -235,16 +209,7 @@ impl DeviceService {
         .await?;
         db::query!("DELETE FROM device_grants WHERE id = {id}").delete().await?;
         let user = self.auth.principal_user(&user_id).await?;
-        let me = self
-            .auth
-            .me(&Principal {
-                kind: PrincipalKind::Device,
-                user,
-                session_id: None,
-                authenticated_at_ms: None,
-                device_token_id: None,
-            })
-            .await?;
+        let me = self.auth.me(&Principal { kind: PrincipalKind::Device, user, session_id: None, authenticated_at_ms: None, device_token_id: None }).await?;
         Ok(Resolved::Done(DeviceWaitResultDto::Approved { token, me }))
     }
 

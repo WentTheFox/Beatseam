@@ -71,7 +71,9 @@ mod tests {
         let fired = Arc::new(AtomicUsize::new(0));
         for _ in 0..3 {
             let fired = fired.clone();
-            a.on_abort(move || { let _ = fired.fetch_add(1, Ordering::SeqCst); });
+            a.on_abort(move || {
+                let _ = fired.fetch_add(1, Ordering::SeqCst);
+            });
         }
         assert!(!a.is_aborted());
         handle.abort();
@@ -86,7 +88,9 @@ mod tests {
         handle.abort();
         let fired = Arc::new(AtomicUsize::new(0));
         let f = fired.clone();
-        handle.signal().on_abort(move || { let _ = f.fetch_add(1, Ordering::SeqCst); });
+        handle.signal().on_abort(move || {
+            let _ = f.fetch_add(1, Ordering::SeqCst);
+        });
         assert_eq!(fired.load(Ordering::SeqCst), 0);
     }
 }
@@ -142,7 +146,10 @@ mod abortable_tests {
     #[test]
     fn without_a_signal_it_is_just_the_future() {
         let pool = Pool::new();
-        let r = pool.spawn(abortable(None, async { yield_now().await; 5 }));
+        let r = pool.spawn(abortable(None, async {
+            yield_now().await;
+            5
+        }));
         pool.run_until_stalled();
         assert_eq!(r.take(), Some(Ok(5)));
     }
@@ -159,7 +166,13 @@ mod abortable_tests {
             }
         }
         let flag = SetOnDrop(dropped.clone());
-        let r = pool.spawn(async move { abortable(Some(&signal), async move { let _keep = flag; never.wait().await; }).await });
+        let r = pool.spawn(async move {
+            abortable(Some(&signal), async move {
+                let _keep = flag;
+                never.wait().await;
+            })
+            .await
+        });
         pool.run_until_stalled();
         assert_eq!(r.take(), None);
         handle.abort();

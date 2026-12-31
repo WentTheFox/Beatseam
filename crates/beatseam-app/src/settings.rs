@@ -178,7 +178,11 @@ pub fn parse_stored_settings(stored: &StoredSettings, base: &AppSettings) -> App
         volume_normalization_enabled: flag(VOLUME_NORMALIZATION_SETTING_KEY, base.volume_normalization_enabled),
         // `Number(s)` of a non-numeric string is NaN, which is falsy-checked nowhere in the TypeScript: it would have stored NaN.
         // Falling back to the base value instead can only be an improvement.
-        crossfade_seconds: get(CROSSFADE_SECONDS_SETTING_KEY).filter(|v| !v.is_empty()).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(base.crossfade_seconds),
+        crossfade_seconds: get(CROSSFADE_SECONDS_SETTING_KEY)
+            .filter(|v| !v.is_empty())
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+            .unwrap_or(base.crossfade_seconds),
         lyrics_enabled: flag(LYRICS_ENABLED_SETTING_KEY, base.lyrics_enabled),
         show_volume_button_on_now_playing: flag(SHOW_VOLUME_BUTTON_ON_NOW_PLAYING_SETTING_KEY, base.show_volume_button_on_now_playing),
         discord_rich_presence_enabled: flag(DISCORD_RICH_PRESENCE_ENABLED_SETTING_KEY, base.discord_rich_presence_enabled),
@@ -251,14 +255,12 @@ impl SettingsPatch {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-#[derive(Default)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct SettingsState {
     pub values: AppSettings,
     /// False until the initial read from the library store resolves - `values` holds defaults until then.
     pub loaded: bool,
 }
-
 
 impl SettingsState {
     /// Initial read from storage finished. Not persisted back (it came from storage). `system_theme_mode` is the first-run theme
@@ -350,13 +352,19 @@ mod tests {
             ]),
             &AppSettings::default(),
         );
-        assert_eq!((values.theme_mode, values.accent_color.as_str(), values.volume_normalization_enabled, values.crossfade_seconds, values.lyrics_enabled), (ThemeMode::Amoled, "red", false, 12.5, false));
+        assert_eq!(
+            (values.theme_mode, values.accent_color.as_str(), values.volume_normalization_enabled, values.crossfade_seconds, values.lyrics_enabled),
+            (ThemeMode::Amoled, "red", false, 12.5, false)
+        );
         assert!(!values.discord_rich_presence_enabled);
     }
 
     #[test]
     fn unrecognized_values_fall_back_to_the_base() {
-        let values = parse_stored_settings(&stored(&[("settings.themeMode", "neon"), ("settings.accentColor", "not-a-color"), ("settings.crossfadeSeconds", "abc")]), &AppSettings::default());
+        let values = parse_stored_settings(
+            &stored(&[("settings.themeMode", "neon"), ("settings.accentColor", "not-a-color"), ("settings.crossfadeSeconds", "abc")]),
+            &AppSettings::default(),
+        );
         assert_eq!((values.theme_mode, values.accent_color.as_str(), values.crossfade_seconds), (ThemeMode::Light, "glaucous", 8.0));
     }
 
@@ -381,7 +389,12 @@ mod tests {
     #[test]
     fn persisting_writes_every_key_and_reports_only_the_account_wide_ones_for_syncing() {
         let store = MemoryLibraryStore::new();
-        let patch = SettingsPatch { theme_mode: Some(ThemeMode::Flux), discord_rich_presence_enabled: Some(false), volume_normalization_enabled: Some(false), ..Default::default() };
+        let patch = SettingsPatch {
+            theme_mode: Some(ThemeMode::Flux),
+            discord_rich_presence_enabled: Some(false),
+            volume_normalization_enabled: Some(false),
+            ..Default::default()
+        };
         let synced = block_on(persist_patch(&store, &patch)).unwrap();
         assert_eq!(synced, [("settings.themeMode", "flux".to_owned()), ("settings.volumeNormalizationEnabled", "0".to_owned())]);
         assert_eq!(block_on(store.get_setting("settings.discordRichPresenceEnabled")).unwrap().as_deref(), Some("0"));

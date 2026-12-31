@@ -72,9 +72,8 @@ pub fn build_playlist_screen(
     } else {
         None
     };
-    let empty_message = (ordered.is_empty() && !state.navigation.is_finding_unplaylisted).then(|| {
-        if is_unplaylisted { "Every song is in a playlist." } else { "No tracks in this playlist." }.to_owned()
-    });
+    let empty_message = (ordered.is_empty() && !state.navigation.is_finding_unplaylisted)
+        .then(|| if is_unplaylisted { "Every song is in a playlist." } else { "No tracks in this playlist." }.to_owned());
 
     Some(PlaylistScreenModel {
         root_id: context.root.id.clone(),
@@ -118,7 +117,13 @@ mod tests {
     }
 
     fn playlist(id: &str, name: &str, ids: &[&str]) -> PlaylistRecord {
-        PlaylistRecord { id: id.into(), root_id: "r".into(), file_id: id.into(), name: name.into(), track_file_ids: ids.iter().map(|s| (*s).to_owned()).collect() }
+        PlaylistRecord {
+            id: id.into(),
+            root_id: "r".into(),
+            file_id: id.into(),
+            name: name.into(),
+            track_file_ids: ids.iter().map(|s| (*s).to_owned()).collect(),
+        }
     }
 
     fn state_with(playlist: PlaylistRecord, tracks: Vec<TrackRecord>) -> AppState {
@@ -134,7 +139,13 @@ mod tests {
             current_file_id: id.map(str::to_owned),
             loop_mode: Default::default(),
             shuffle_enabled: false,
-            track: TrackPlayerState { status, is_audible: status == TrackPlayerStatus::Playing, position_seconds: 5.0, duration_seconds: 200.0, pending_incoming: None },
+            track: TrackPlayerState {
+                status,
+                is_audible: status == TrackPlayerStatus::Playing,
+                position_seconds: 5.0,
+                duration_seconds: 200.0,
+                pending_incoming: None,
+            },
             pending_crossfade_file_ids: None,
             is_loading_for_playback: false,
         }
@@ -203,7 +214,23 @@ mod tests {
     fn metadata_and_duration_flow_into_rows() {
         let state = state_with(playlist("p1", "Mix", &["a"]), vec![track("a")]);
         let mut extras = AppExtras::default();
-        extras.tracks.insert("a".into(), TrackDetails { metadata: Some(beatseam_core::metadata::TrackMetadata { file_id: "a".into(), title: Some("Song".into()), artists: vec!["Artist".into()], album: None, duration_seconds: Some(65.0), size_bytes: 1, last_modified_ms: 1.0, parser_version: 1, content_hash: None }), ..Default::default() });
+        extras.tracks.insert(
+            "a".into(),
+            TrackDetails {
+                metadata: Some(beatseam_core::metadata::TrackMetadata {
+                    file_id: "a".into(),
+                    title: Some("Song".into()),
+                    artists: vec!["Artist".into()],
+                    album: None,
+                    duration_seconds: Some(65.0),
+                    size_bytes: 1,
+                    last_modified_ms: 1.0,
+                    parser_version: 1,
+                    content_hash: None,
+                }),
+                ..Default::default()
+            },
+        );
         let model = build_playlist_screen(&state, &live(None, TrackPlayerStatus::Idle), &extras, false, None).unwrap();
         assert_eq!((model.track_list.rows[0].title.as_str(), model.track_list.rows[0].duration_label.as_deref()), ("Song", Some("1:05")));
     }

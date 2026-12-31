@@ -13,10 +13,7 @@ pub struct ServerFileAccess {
 
 impl ServerFileAccess {
     pub fn new(base_dir: impl Into<PathBuf>, lyrics_root_ids: Vec<String>) -> Self {
-        Self {
-            base_dir: base_dir.into(),
-            lyrics_root_ids,
-        }
+        Self { base_dir: base_dir.into(), lyrics_root_ids }
     }
 
     pub fn is_lyrics_root(&self, id: &str) -> bool {
@@ -39,24 +36,14 @@ impl ServerFileAccess {
             }
             let name = entry.file_name().to_string_lossy().into_owned();
             let kind = if self.is_lyrics_root(&name) { RootKind::Lyrics } else { RootKind::Library };
-            roots.push(GrantedRoot {
-                display_name: name.clone(),
-                id: name,
-                kind,
-                removable: false,
-            });
+            roots.push(GrantedRoot { display_name: name.clone(), id: name, kind, removable: false });
         }
         roots.sort_by(|left, right| left.id.cmp(&right.id));
         Ok(roots)
     }
 
     async fn root_absolute_path(&self, root_id: &str) -> Result<PathBuf, FileAccessError> {
-        let root = self
-            .discover_roots()
-            .await?
-            .into_iter()
-            .find(|root| root.id == root_id)
-            .ok_or_else(|| FileAccessError::UnknownRoot(root_id.to_owned()))?;
+        let root = self.discover_roots().await?.into_iter().find(|root| root.id == root_id).ok_or_else(|| FileAccessError::UnknownRoot(root_id.to_owned()))?;
         Ok(self.base_dir.join(root.display_name))
     }
 
@@ -64,18 +51,13 @@ impl ServerFileAccess {
     pub async fn resolve_safe_path(&self, root_id: &str, relative_path: Option<&str>) -> Result<PathBuf, FileAccessError> {
         let root_path = self.root_absolute_path(root_id).await?;
         let joined = root_path.join(relative_path.unwrap_or(""));
-        let real_root = tokio::fs::canonicalize(&root_path)
-            .await
-            .map_err(|error| map_io_error(error, relative_path))?;
+        let real_root = tokio::fs::canonicalize(&root_path).await.map_err(|error| map_io_error(error, relative_path))?;
         let real_joined = match tokio::fs::canonicalize(&joined).await {
             Ok(path) => path,
             Err(error) => return Err(map_resolve_error(error, relative_path)),
         };
         if real_joined != real_root && !real_joined.starts_with(&real_root) {
-            return Err(FileAccessError::Io(format!(
-                "Path \"{}\" escapes its root",
-                relative_path.unwrap_or("")
-            )));
+            return Err(FileAccessError::Io(format!("Path \"{}\" escapes its root", relative_path.unwrap_or(""))));
         }
         Ok(real_joined)
     }
@@ -87,20 +69,13 @@ impl ServerFileAccess {
             return Err(FileAccessError::Io(format!("Invalid file name in \"{relative_path}\"")));
         }
         let parent = parts.collect::<Vec<_>>().join("/");
-        let parent_dir = if parent.is_empty() {
-            self.resolve_safe_path(root_id, None).await?
-        } else {
-            self.resolve_safe_path(root_id, Some(&parent)).await?
-        };
+        let parent_dir = if parent.is_empty() { self.resolve_safe_path(root_id, None).await? } else { self.resolve_safe_path(root_id, Some(&parent)).await? };
         Ok(parent_dir.join(file_name))
     }
 
     pub async fn absolute_path_of(&self, file: &FileRef) -> Result<PathBuf, FileAccessError> {
         let suffix = format!(":{}", file.relative_path);
-        let root_id = file
-            .id
-            .strip_suffix(&suffix)
-            .ok_or_else(|| FileAccessError::NotFound(file.id.clone()))?;
+        let root_id = file.id.strip_suffix(&suffix).ok_or_else(|| FileAccessError::NotFound(file.id.clone()))?;
         self.resolve_safe_path(root_id, Some(&file.relative_path)).await
     }
 
@@ -130,9 +105,7 @@ fn map_resolve_error(error: std::io::Error, relative_path: Option<&str>) -> File
 
 impl FileAccess for ServerFileAccess {
     async fn request_root(&self, _kind: RootKind) -> Result<Option<GrantedRoot>, FileAccessError> {
-        Err(FileAccessError::Unsupported(
-            "Server roots are defined by volume mounts, not requested".into(),
-        ))
+        Err(FileAccessError::Unsupported("Server roots are defined by volume mounts, not requested".into()))
     }
 
     async fn list_granted_roots(&self) -> Result<Vec<GrantedRoot>, FileAccessError> {
@@ -140,17 +113,13 @@ impl FileAccess for ServerFileAccess {
     }
 
     async fn revoke_root(&self, _root_id: &str) -> Result<(), FileAccessError> {
-        Err(FileAccessError::Unsupported(
-            "Server roots are defined by volume mounts, not revoked".into(),
-        ))
+        Err(FileAccessError::Unsupported("Server roots are defined by volume mounts, not revoked".into()))
     }
 
     async fn list_directory(&self, root_id: &str, relative_path: Option<&str>, _opts: CallOptions) -> Result<Vec<DirectoryEntry>, FileAccessError> {
         let dir_path = self.resolve_safe_path(root_id, relative_path).await?;
         let prefix = relative_path.filter(|p| !p.is_empty()).map(|p| format!("{p}/")).unwrap_or_default();
-        let mut children = tokio::fs::read_dir(&dir_path)
-            .await
-            .map_err(|error| map_io_error(error, relative_path))?;
+        let mut children = tokio::fs::read_dir(&dir_path).await.map_err(|error| map_io_error(error, relative_path))?;
         let mut entries = Vec::new();
         while let Some(child) = children.next_entry().await.map_err(|error| FileAccessError::Io(error.to_string()))? {
             let name = child.file_name().to_string_lossy().into_owned();
@@ -160,15 +129,9 @@ impl FileAccess for ServerFileAccess {
                 Err(_) => continue,
             };
             if file_type.is_dir() {
-                entries.push(DirectoryEntry {
-                    name,
-                    relative_path: child_relative_path,
-                    kind: EntryKind::Directory,
-                });
+                entries.push(DirectoryEntry { name, relative_path: child_relative_path, kind: EntryKind::Directory });
             } else if file_type.is_file() {
-                let metadata = tokio::fs::metadata(child.path())
-                    .await
-                    .map_err(|error| FileAccessError::Io(error.to_string()))?;
+                let metadata = tokio::fs::metadata(child.path()).await.map_err(|error| FileAccessError::Io(error.to_string()))?;
                 let size_bytes = metadata.len();
                 let last_modified_ms = metadata
                     .modified()
@@ -183,11 +146,7 @@ impl FileAccess for ServerFileAccess {
                     size_bytes,
                     last_modified_ms,
                 };
-                entries.push(DirectoryEntry {
-                    name,
-                    relative_path: child_relative_path,
-                    kind: EntryKind::File(file),
-                });
+                entries.push(DirectoryEntry { name, relative_path: child_relative_path, kind: EntryKind::File(file) });
             }
         }
         Ok(entries)
@@ -205,15 +164,13 @@ impl FileAccess for ServerFileAccess {
 
     async fn write_file_text(&self, root_id: &str, relative_path: &str, contents: &str) -> Result<(), FileAccessError> {
         let target = self.resolve_safe_write_path(root_id, relative_path).await?;
-        tokio::fs::write(target, contents.as_bytes())
-            .await
-            .map_err(|error| {
-                if matches!(error.kind(), std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem) {
-                    FileAccessError::Io("read-only".to_owned())
-                } else {
-                    FileAccessError::Io(error.to_string())
-                }
-            })
+        tokio::fs::write(target, contents.as_bytes()).await.map_err(|error| {
+            if matches!(error.kind(), std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem) {
+                FileAccessError::Io("read-only".to_owned())
+            } else {
+                FileAccessError::Io(error.to_string())
+            }
+        })
     }
 
     async fn content_hash(&self, file: &FileRef) -> Result<Option<String>, FileAccessError> {

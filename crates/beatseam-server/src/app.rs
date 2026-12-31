@@ -1,7 +1,5 @@
 use laravel::foundation::ApplicationBuilder;
-use laravel::http::middleware::{
-    ConvertEmptyStringsToNull, HandleCors, SecurityHeaders, SpoofMethods, TrimStrings,
-};
+use laravel::http::middleware::{ConvertEmptyStringsToNull, HandleCors, SecurityHeaders, SpoofMethods, TrimStrings};
 use laravel::{Application, db};
 
 use crate::auth::AuthService;
@@ -42,22 +40,13 @@ pub fn configure() -> ApplicationBuilder {
             app.singleton(async |app| {
                 let config = app.config();
                 let beatseam = config.section::<crate::config::BeatseamConfig>();
-                let files = crate::library::files::ServerFileAccess::new(
-                    beatseam.library_root.clone(),
-                    beatseam.lyrics_roots.clone(),
-                );
-                Ok(crate::library::service::LibraryState::new(
-                    files,
-                    crate::library::store::ServerStore::new(),
-                ))
+                let files = crate::library::files::ServerFileAccess::new(beatseam.library_root.clone(), beatseam.lyrics_roots.clone());
+                Ok(crate::library::service::LibraryState::new(files, crate::library::store::ServerStore::new()))
             });
             app.singleton(async |app| {
                 let config = app.config();
                 let beatseam = config.section::<crate::config::BeatseamConfig>();
-                let files = std::sync::Arc::new(crate::library::files::ServerFileAccess::new(
-                    beatseam.library_root.clone(),
-                    beatseam.lyrics_roots.clone(),
-                ));
+                let files = std::sync::Arc::new(crate::library::files::ServerFileAccess::new(beatseam.library_root.clone(), beatseam.lyrics_roots.clone()));
                 let store = std::sync::Arc::new(crate::library::store::ServerStore::new());
                 Ok(crate::scanner::service::ScannerService::new(
                     files,

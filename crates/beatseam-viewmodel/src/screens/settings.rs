@@ -1,9 +1,7 @@
 //! The Settings screen: theme choices, accent swatches, playback/volume/lyrics/connections sections and the
 //! reset confirmation.
 
-use beatseam_app::{
-    ACCENT_COLOR_OPTIONS, AppState, MAX_CROSSFADE_SECONDS, MIN_CROSSFADE_SECONDS, ThemeMode,
-};
+use beatseam_app::{ACCENT_COLOR_OPTIONS, AppState, MAX_CROSSFADE_SECONDS, MIN_CROSSFADE_SECONDS, ThemeMode};
 use beatseam_core::app_update::GITHUB_REPO_URL;
 
 use crate::actions::{Action, Control, Icon};
@@ -124,7 +122,8 @@ pub fn build_settings(state: &AppState, extras: &AppExtras) -> SettingsModel {
         back: Control::icon(Icon::Back, "Settings", Action::CloseSettings),
         colors,
         server_row,
-        server_hint: (extras.server_status.is_some() && !server_active).then_some("Using folders on this device. Connect a server to sync your library, playlists and lyrics."),
+        server_hint: (extras.server_status.is_some() && !server_active)
+            .then_some("Using folders on this device. Connect a server to sync your library, playlists and lyrics."),
         theme_title,
         theme_choices: THEME_LABELS
             .iter()
@@ -163,11 +162,7 @@ pub fn build_settings(state: &AppState, extras: &AppExtras) -> SettingsModel {
             action: Action::SetShowVolumeButtonOnNowPlaying { enabled: !settings.show_volume_button_on_now_playing },
         },
         lyrics_title,
-        lyrics_enabled: SettingsToggle {
-            label: "Show lyrics",
-            value: settings.lyrics_enabled,
-            action: Action::ToggleLyricsEnabled,
-        },
+        lyrics_enabled: SettingsToggle { label: "Show lyrics", value: settings.lyrics_enabled, action: Action::ToggleLyricsEnabled },
         connections_title,
         external_connections: SettingsNavRow { label: "External connections", value: None, action: Action::OpenExternalConnections },
         discord_rich_presence: SettingsToggle {
@@ -201,7 +196,12 @@ mod tests {
     #[test]
     fn reflects_current_settings_theme_accent_and_labels() {
         let mut state = AppState::default();
-        state.settings.updated(&SettingsPatch { theme_mode: Some(ThemeMode::Dark), accent_color: Some("rose".into()), crossfade_seconds: Some(12.5), ..Default::default() });
+        state.settings.updated(&SettingsPatch {
+            theme_mode: Some(ThemeMode::Dark),
+            accent_color: Some("rose".into()),
+            crossfade_seconds: Some(12.5),
+            ..Default::default()
+        });
         state.persistence.ready = true;
         state.persistence.playback_patched(&PlaybackPatch { volume: Some(0.5), ..Default::default() });
         let model = build_settings(&state, &AppExtras::default());
@@ -224,13 +224,31 @@ mod tests {
     #[test]
     fn server_row_and_hint_are_driven_by_the_server_status() {
         let mut extras = AppExtras {
-            server_status: Some(ServerStatus { active: false, url: String::new(), user_name: None, is_admin: None, last_synced_at_ms: None, syncing: false, offline: false, error: None }),
+            server_status: Some(ServerStatus {
+                active: false,
+                url: String::new(),
+                user_name: None,
+                is_admin: None,
+                last_synced_at_ms: None,
+                syncing: false,
+                offline: false,
+                error: None,
+            }),
             ..Default::default()
         };
         let model = build_settings(&AppState::default(), &extras);
         assert_eq!(model.server_row.as_ref().unwrap().value.as_deref(), Some("Not connected"));
         assert!(model.server_hint.is_some());
-        extras.server_status = Some(ServerStatus { active: true, url: "https://music.example.com".into(), user_name: Some("fox".into()), is_admin: Some(true), last_synced_at_ms: None, syncing: false, offline: false, error: None });
+        extras.server_status = Some(ServerStatus {
+            active: true,
+            url: "https://music.example.com".into(),
+            user_name: Some("fox".into()),
+            is_admin: Some(true),
+            last_synced_at_ms: None,
+            syncing: false,
+            offline: false,
+            error: None,
+        });
         let model = build_settings(&AppState::default(), &extras);
         assert_eq!(model.server_row.as_ref().unwrap().value.as_deref(), Some("Signed in as fox"));
         assert!(model.server_hint.is_none());

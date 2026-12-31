@@ -107,7 +107,13 @@ mod tests {
             current_file_id: Some("b".into()),
             loop_mode: LoopMode::All,
             shuffle_enabled: true,
-            track: TrackPlayerState { status, is_audible: status == TrackPlayerStatus::Playing, position_seconds, duration_seconds: 200.0, pending_incoming: None },
+            track: TrackPlayerState {
+                status,
+                is_audible: status == TrackPlayerStatus::Playing,
+                position_seconds,
+                duration_seconds: 200.0,
+                pending_incoming: None,
+            },
             pending_crossfade_file_ids: None,
             is_loading_for_playback: false,
         }

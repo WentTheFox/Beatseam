@@ -321,7 +321,9 @@ impl TaskQueue {
         let key = self.with(|inner, _fx, _now| {
             let key = inner.next_key;
             inner.next_key += 1;
-            inner.entries.insert(key, Entry { id, label, priority, state: TaskState::Queued, progress: None, cancel, signal: signal.clone(), gate: gate.clone() });
+            inner
+                .entries
+                .insert(key, Entry { id, label, priority, state: TaskState::Queued, progress: None, cancel, signal: signal.clone(), gate: gate.clone() });
             inner.waiting.push(key);
             key
         });
@@ -401,17 +403,17 @@ impl TaskQueue {
     {
         let join_key = join_key.into();
         // Try to join a running pass. The add-items function is user code, so it is called with the lock released.
-        let joinable = self.with(|inner, _fx, _now| {
-            inner.running_passes.get(&options.id).filter(|p| p.join_key == join_key).map(|p| (p.add_items.clone(), p.done.clone()))
-        });
+        let joinable = self
+            .with(|inner, _fx, _now| inner.running_passes.get(&options.id).filter(|p| p.join_key == join_key).map(|p| (p.add_items.clone(), p.done.clone())));
         if let Some((add_items, done)) = joinable
-            && let Ok(add_items) = add_items.downcast::<Mutex<Box<dyn FnMut(&[Item]) -> bool + Send>>>() {
-                let accepted = (add_items.lock().unwrap())(&items);
-                if accepted {
-                    done.wait().await;
-                    return;
-                }
+            && let Ok(add_items) = add_items.downcast::<Mutex<Box<dyn FnMut(&[Item]) -> bool + Send>>>()
+        {
+            let accepted = (add_items.lock().unwrap())(&items);
+            if accepted {
+                done.wait().await;
+                return;
             }
+        }
 
         let (pass_id, done) = self.with(|inner, _fx, _now| {
             inner.next_pass += 1;
@@ -727,7 +729,14 @@ mod tests {
         let controller = AbortHandle::new();
         controller.abort();
         let q2 = q.clone();
-        let ran = pool.spawn(async move { q2.run_task(opts("x", Foreground).signal(controller.signal()), |ctx| async move { ctx.checkpoint().await; ctx.report_progress(TaskProgress::default()); 7 }).await });
+        let ran = pool.spawn(async move {
+            q2.run_task(opts("x", Foreground).signal(controller.signal()), |ctx| async move {
+                ctx.checkpoint().await;
+                ctx.report_progress(TaskProgress::default());
+                7
+            })
+            .await
+        });
         pool.run_until_stalled();
         assert_eq!(ran.take(), Some(7));
         assert!(q.tasks().is_empty());
@@ -759,7 +768,9 @@ mod tests {
         let (pool, ctx_slot, holder) = (Pool::new(), Rc::new(RefCell::new(None::<TaskContext>)), Gate::new());
         let publishes = Arc::new(AtomicU64::new(0));
         let p = publishes.clone();
-        let _sub = q.subscribe(move || { let _ = p.fetch_add(1, Ordering::SeqCst); });
+        let _sub = q.subscribe(move || {
+            let _ = p.fetch_add(1, Ordering::SeqCst);
+        });
         let (q1, slot, h) = (q.clone(), ctx_slot.clone(), holder.clone());
         pool.spawn(async move {
             q1.run_task(opts("t", Foreground), |ctx| async move {
@@ -797,7 +808,9 @@ mod tests {
         let (q, pool) = (queue(), Pool::new());
         let heard = Arc::new(AtomicU64::new(0));
         let h = heard.clone();
-        let sub = q.subscribe(move || { let _ = h.fetch_add(1, Ordering::SeqCst); });
+        let sub = q.subscribe(move || {
+            let _ = h.fetch_add(1, Ordering::SeqCst);
+        });
         let q1 = q.clone();
         pool.spawn(async move { q1.run_task(opts("a", Foreground), |_| async {}).await });
         pool.run_until_stalled();
@@ -955,7 +968,15 @@ mod tests {
         let cancelled = Arc::new(AtomicU64::new(0));
         let c = cancelled.clone();
         let (q1, h) = (q.clone(), hold.clone());
-        pool.spawn(async move { q1.run_task(opts("c", Foreground).cancel(move || { let _ = c.fetch_add(1, Ordering::SeqCst); }), |_| async move { h.wait().await }).await });
+        pool.spawn(async move {
+            q1.run_task(
+                opts("c", Foreground).cancel(move || {
+                    let _ = c.fetch_add(1, Ordering::SeqCst);
+                }),
+                |_| async move { h.wait().await },
+            )
+            .await
+        });
         pool.run_until_stalled();
         (q.tasks()[0].cancel.as_ref().expect("cancellable"))();
         assert_eq!(cancelled.load(Ordering::SeqCst), 1);
@@ -968,7 +989,14 @@ mod tests {
 
         /// A minimal extendable pass over string items, like the metadata/lyrics scans: processes items one at a time,
         /// accepts new ones while running, and records what it processed.
-        fn start_pass(q: &TaskQueue, pool: &Pool, items: &[&str], processed: &Rc<RefCell<Vec<String>>>, join_key: &str, hold: Option<Gate>) -> super::super::super::test_executor::Handle<()> {
+        fn start_pass(
+            q: &TaskQueue,
+            pool: &Pool,
+            items: &[&str],
+            processed: &Rc<RefCell<Vec<String>>>,
+            join_key: &str,
+            hold: Option<Gate>,
+        ) -> super::super::super::test_executor::Handle<()> {
             let (q, processed) = (q.clone(), processed.clone());
             let (items, join_key): (Vec<String>, String) = (items.iter().map(|s| s.to_string()).collect(), join_key.to_string());
             pool.spawn(async move {

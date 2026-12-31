@@ -11,10 +11,10 @@ use gpui_platform::application;
 
 use beatseam_host::{FileSecrets, Host, HostConfig};
 use beatseam_ui::BeatseamAppView;
-use beatseam_viewmodel::SyncInputModality;
 use beatseam_ui::slider::bind_slider_keys;
 use beatseam_ui::text_input::{Backspace, Copy, Cut, Delete, End, Home, Left, Paste, Right, SelectAll, SelectLeft, SelectRight, ShowCharacterPalette};
 use beatseam_ui::text_input::{Down, Enter, Escape, SelectDown, SelectUp, Up};
+use beatseam_viewmodel::SyncInputModality;
 
 fn bind_text_input_keys(cx: &mut App) {
     cx.bind_keys([
@@ -91,10 +91,7 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("Beatseam".into()),
-                    ..Default::default()
-                }),
+                titlebar: Some(gpui::TitlebarOptions { title: Some("Beatseam".into()), ..Default::default() }),
                 ..Default::default()
             },
             |window, cx| {

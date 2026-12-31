@@ -39,9 +39,7 @@ pub fn equal_power_gain(fraction: f64, is_outgoing: bool, duration_seconds: f64)
 /// Samples the curve at `sample_count + 1` evenly-spaced points across `[0, 1]` - shared by both the real playback
 /// scheduling and the debug preview, so what's drawn matches what actually plays.
 pub fn sample_equal_power_gain_curve(sample_count: usize, is_outgoing: bool, duration_seconds: f64) -> Vec<f64> {
-    (0..=sample_count)
-        .map(|i| equal_power_gain(i as f64 / sample_count as f64, is_outgoing, duration_seconds))
-        .collect()
+    (0..=sample_count).map(|i| equal_power_gain(i as f64 / sample_count as f64, is_outgoing, duration_seconds)).collect()
 }
 
 #[cfg(test)]

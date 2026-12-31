@@ -51,7 +51,13 @@ impl MemoryFileAccess {
     }
 
     fn content_of(&self, file: &FileRef) -> Result<String, FileAccessError> {
-        self.files.lock().unwrap().iter().find(|(p, _)| *p == file.relative_path).map(|(_, c)| c.clone()).ok_or_else(|| FileAccessError::NotFound(file.relative_path.clone()))
+        self.files
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(p, _)| *p == file.relative_path)
+            .map(|(_, c)| c.clone())
+            .ok_or_else(|| FileAccessError::NotFound(file.relative_path.clone()))
     }
 }
 

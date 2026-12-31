@@ -5,9 +5,7 @@
 use std::sync::Arc;
 
 use beatseam_core::audio::MediaBytes;
-use beatseam_core::file_access::{
-    CallOptions, DirectoryEntry, FileAccess, FileAccessError, FileRef, GrantedRoot, LyricsAnswer, RootKind,
-};
+use beatseam_core::file_access::{CallOptions, DirectoryEntry, FileAccess, FileAccessError, FileRef, GrantedRoot, LyricsAnswer, RootKind};
 use beatseam_native::StdFileAccess;
 
 #[derive(Clone)]
@@ -26,12 +24,7 @@ impl FileAccess for SharedStdFileAccess {
         self.0.revoke_root(root_id).await
     }
 
-    async fn list_directory(
-        &self,
-        root_id: &str,
-        relative_path: Option<&str>,
-        opts: CallOptions,
-    ) -> Result<Vec<DirectoryEntry>, FileAccessError> {
+    async fn list_directory(&self, root_id: &str, relative_path: Option<&str>, opts: CallOptions) -> Result<Vec<DirectoryEntry>, FileAccessError> {
         self.0.list_directory(root_id, relative_path, opts).await
     }
 

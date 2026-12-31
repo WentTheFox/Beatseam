@@ -10,8 +10,7 @@ use std::sync::Arc;
 use beatseam_api::client::{DeviceSignInProgress, DeviceSignInResult};
 use beatseam_api::mutations::MutationDto;
 use beatseam_app::{
-    App, LivePlayback, PLAYBACK_TICK_MS, PlaybackPatch, PlaybackTicker, PlaybackTickerOptions, PlaylistActionCallbacks,
-    SettingsPatch, Store, ThemeMode,
+    App, LivePlayback, PLAYBACK_TICK_MS, PlaybackPatch, PlaybackTicker, PlaybackTickerOptions, PlaylistActionCallbacks, SettingsPatch, Store, ThemeMode,
 };
 use beatseam_app::{AppState, PlaylistContext, ScreenState};
 use beatseam_audio::MixerEngine;
@@ -24,19 +23,17 @@ use beatseam_core::metadata::track_to_file_ref;
 use beatseam_core::offline::{LocalMatches, OfflineLibrary};
 use beatseam_core::playback::{PlaylistOptions, PlaylistPlayer, PlaylistPlayerOptions, ResolveTrack, TrackPlayerStatus};
 use beatseam_core::tasks::{AbortHandle, LocalRuntime, Runtime, SharedRuntime};
-use beatseam_server_mode::{
-    DEFAULT_ID_LENGTH, ModeAwareFileAccess, ServerCovers, ServerMode, ServerModeDeps, random_id,
-};
+use beatseam_server_mode::{DEFAULT_ID_LENGTH, ModeAwareFileAccess, ServerCovers, ServerMode, ServerModeDeps, random_id};
 use beatseam_tags::LoftyTagReader;
 use beatseam_viewmodel::{
-    Action, AppExtras, AppOptions, AppViewModel, LyricsSyncInput, OnboardingInput, ServerSignInInput, SignInPhase,
-    SyncInputModality, TrackDetails, RawPlaylist, UiHost, ViewportTier, build_app,
+    Action, AppExtras, AppOptions, AppViewModel, LyricsSyncInput, OnboardingInput, RawPlaylist, ServerSignInInput, SignInPhase, SyncInputModality,
+    TrackDetails, UiHost, ViewportTier, build_app,
 };
 use web_time::{Instant, SystemTime, UNIX_EPOCH};
 
+use crate::jobs::{CoverSource, DownloadSource, HostApp, HostJobs, HostOffline, HostPlayer, HostServer, HostStore, Scanned, ServerCell};
 use crate::platform::{self, AudioDevice, Folders, Store as PlatformStore};
 use crate::secrets::{HostSecretStore, SecretBackend};
-use crate::jobs::{CoverSource, DownloadSource, HostApp, HostJobs, HostOffline, HostPlayer, HostServer, HostStore, Scanned, ServerCell};
 
 const ONBOARDING_DONE_KEY: &str = "desktop:onboarding_done";
 
@@ -183,16 +180,16 @@ impl Host {
             ServerCovers::new(CoverSource { server: source }, move || active.borrow().as_ref().is_some_and(|m| m.is_active()))
         });
         let mode: HostServer = ServerMode::open(ServerModeDeps {
-                store: store.clone(),
-                transport: platform::transport(),
-                runtime: SharedRuntime(runtime.clone()),
-                secret_store: HostSecretStore(secrets),
-                device_name: Box::new(move || device_name.clone()),
-                new_id: Box::new(|| random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH)),
-                same_origin: platform::SAME_ORIGIN,
-            })
-            .await
-            .map_err(|e| e.to_string())?;
+            store: store.clone(),
+            transport: platform::transport(),
+            runtime: SharedRuntime(runtime.clone()),
+            secret_store: HostSecretStore(secrets),
+            device_name: Box::new(move || device_name.clone()),
+            new_id: Box::new(|| random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH)),
+            same_origin: platform::SAME_ORIGIN,
+        })
+        .await
+        .map_err(|e| e.to_string())?;
         // The browser's session cookie is the sign-in; without one the page sends the person to sign in.
         if platform::SAME_ORIGIN && !mode.connect_same_origin().await.map_err(|e| e.to_string())? {
             return Err(SIGNED_OUT.to_owned());
@@ -214,7 +211,16 @@ impl Host {
         let files = Arc::new(ModeAwareFileAccess::new(folders.files(), mode.clone(), offline.clone()).with_local_matches(matches.clone()));
         let scanning = Rc::new(RefCell::new(HashSet::new()));
         let scanned = Scanned::default();
-        let jobs = Rc::new(HostJobs::new(files.clone(), store.clone(), runtime.clone(), server.clone(), scanning.clone(), scanned.clone(), matches.clone(), folders.files()));
+        let jobs = Rc::new(HostJobs::new(
+            files.clone(),
+            store.clone(),
+            runtime.clone(),
+            server.clone(),
+            scanning.clone(),
+            scanned.clone(),
+            matches.clone(),
+            folders.files(),
+        ));
         let loader = jobs.loader();
 
         let (engine, mut audio) = platform::new_engine(files.clone())?;
@@ -227,11 +233,7 @@ impl Host {
                 let store = store.clone();
                 Box::pin(async move {
                     let tracks = store.list_all_tracks().await.map_err(|e| e.to_string())?;
-                    tracks
-                        .iter()
-                        .find(|t| t.file_id == id)
-                        .map(track_to_file_ref)
-                        .ok_or_else(|| format!("unknown track {id}"))
+                    tracks.iter().find(|t| t.file_id == id).map(track_to_file_ref).ok_or_else(|| format!("unknown track {id}"))
                 })
             })
         };
@@ -262,11 +264,7 @@ impl Host {
         };
         let always_rescan_root = {
             let cell = server.clone();
-            Rc::new(move |root_id: &str| {
-                cell.borrow()
-                    .as_ref()
-                    .is_some_and(|m| m.roots().iter().any(|r| r.id == root_id))
-            })
+            Rc::new(move |root_id: &str| cell.borrow().as_ref().is_some_and(|m| m.roots().iter().any(|r| r.id == root_id)))
         };
         let on_playback_persisted = {
             let cell = server.clone();
@@ -289,11 +287,7 @@ impl Host {
                     let mode = cell.borrow().clone();
                     if let Some(mode) = mode {
                         mode.mutations()
-                            .enqueue(MutationDto::SettingSet {
-                                op_id: random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH),
-                                key,
-                                value,
-                            })
+                            .enqueue(MutationDto::SettingSet { op_id: random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH), key, value })
                             .await;
                     }
                 }));
@@ -458,8 +452,7 @@ impl Host {
         self.app.store().read(|s| {
             let root = s.library.roots_with_library().into_iter().find(|r| r.root.id == root_id)?;
             let playlist = root.playlists.iter().find(|p| p.id == playlist_id)?.clone();
-            let tracks: Vec<TrackRecord> =
-                playlist.track_file_ids.iter().filter_map(|id| root.tracks_by_id.get(id).cloned()).collect();
+            let tracks: Vec<TrackRecord> = playlist.track_file_ids.iter().filter_map(|id| root.tracks_by_id.get(id).cloned()).collect();
             Some(PlaylistContext { root: root.root.clone(), playlist, tracks })
         })
     }
@@ -557,9 +550,7 @@ impl Host {
 
     fn sync_cursor(&self) -> Option<usize> {
         let input = self.sync_input.as_ref()?;
-        Some(input.cursor.unwrap_or_else(|| {
-            input.entries.iter().position(|e| e.time_seconds.is_none()).unwrap_or(input.entries.len())
-        }))
+        Some(input.cursor.unwrap_or_else(|| input.entries.iter().position(|e| e.time_seconds.is_none()).unwrap_or(input.entries.len())))
     }
 
     /// The file, title and artist of the loaded track.
@@ -747,10 +738,7 @@ impl UiHost for Host {
         let sign_in = self.sign_in.borrow().clone();
         let options = AppOptions {
             tier: ViewportTier::from_width(self.viewport_width),
-            onboarding: self.show_onboarding().then(|| OnboardingInput {
-                sign_in: sign_in.clone(),
-                setup_required: false,
-            }),
+            onboarding: self.show_onboarding().then(|| OnboardingInput { sign_in: sign_in.clone(), setup_required: false }),
             server_sign_in: sign_in,
             reorder_mode: self.reorder,
             selected_file_ids: self.selected.clone(),
@@ -769,10 +757,10 @@ impl UiHost for Host {
         if !query.is_empty()
             && let Some(playlist) = &mut model.playlist
         {
-            playlist.track_list.rows.retain(|row| {
-                row.title.to_lowercase().contains(&query)
-                    || row.subtitle.as_deref().is_some_and(|s| s.to_lowercase().contains(&query))
-            });
+            playlist
+                .track_list
+                .rows
+                .retain(|row| row.title.to_lowercase().contains(&query) || row.subtitle.as_deref().is_some_and(|s| s.to_lowercase().contains(&query)));
         }
         {
             let mut wanted = self.covers_wanted.borrow_mut();
@@ -900,12 +888,7 @@ impl UiHost for Host {
                 let app = self.app.clone();
                 let root_id = root.id.clone();
                 self.spawn(async move {
-                    let _ = store
-                        .add_lyrics_scope(beatseam_core::library_store::LyricsScope {
-                            root_id,
-                            relative_path: String::new(),
-                        })
-                        .await;
+                    let _ = store.add_lyrics_scope(beatseam_core::library_store::LyricsScope { root_id, relative_path: String::new() }).await;
                     let _ = app.refresh_library(false).await;
                 });
             }
@@ -938,10 +921,7 @@ impl UiHost for Host {
             self.app.add_error("Create playlist", Some("that folder isn't inside this library"));
             return;
         };
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "Playlist".to_owned());
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Playlist".to_owned());
         let files = self.files.clone();
         let app = self.app.clone();
         self.spawn(async move {
@@ -1017,9 +997,9 @@ impl UiHost for Host {
                 Some((root.root.clone(), record))
             });
             let Some((root, record)) = found else { return };
-            let tracks = app.store().read(|s| {
-                s.library.roots_with_library().iter().find(|r| r.root.id == root.id).map(|r| r.tracks_by_id.values().cloned().collect::<Vec<_>>())
-            });
+            let tracks = app
+                .store()
+                .read(|s| s.library.roots_with_library().iter().find(|r| r.root.id == root.id).map(|r| r.tracks_by_id.values().cloned().collect::<Vec<_>>()));
             if let Some(tracks) = tracks {
                 app.store().dispatch(move |s| s.navigation.playlist_screen_opened(PlaylistContext { root, playlist: record, tracks }));
             }
@@ -1090,10 +1070,7 @@ impl UiHost for Host {
             Action::SeekTo { position_seconds } => self.player.seek(position_seconds),
             Action::SetVolume { volume } => {
                 self.player.set_volume(volume);
-                self.app.patch_playback(
-                    PlaybackPatch { volume: Some(volume), ..Default::default() },
-                    beatseam_app::RAPID_PLAYBACK_PATCH_DEBOUNCE_MS,
-                );
+                self.app.patch_playback(PlaybackPatch { volume: Some(volume), ..Default::default() }, beatseam_app::RAPID_PLAYBACK_PATCH_DEBOUNCE_MS);
             }
             Action::ToggleShuffle => {
                 let enabled = !self.player.get_state().shuffle_enabled;
@@ -1209,14 +1186,8 @@ impl UiHost for Host {
                 });
             }
             Action::AddPendingTrackToPlaylist { playlist_id, at_start } => {
-                let record = self.app.store().read(|s| {
-                    s.library
-                        .roots_with_library()
-                        .iter()
-                        .flat_map(|r| r.playlists.iter())
-                        .find(|p| p.id == playlist_id)
-                        .cloned()
-                });
+                let record =
+                    self.app.store().read(|s| s.library.roots_with_library().iter().flat_map(|r| r.playlists.iter()).find(|p| p.id == playlist_id).cloned());
                 if let Some(record) = record {
                     let callbacks = self.callbacks();
                     let app = self.app.clone();
@@ -1231,12 +1202,7 @@ impl UiHost for Host {
                         .roots_with_library()
                         .iter()
                         .find_map(|r| r.tracks_by_id.get(&file_id).cloned())
-                        .or_else(|| {
-                            s.navigation
-                                .playing_context
-                                .as_ref()
-                                .and_then(|c| c.tracks.iter().find(|t| t.file_id == file_id).cloned())
-                        })
+                        .or_else(|| s.navigation.playing_context.as_ref().and_then(|c| c.tracks.iter().find(|t| t.file_id == file_id).cloned()))
                 });
                 self.store_dispatch(move |s| s.navigation.add_to_playlist_track_set(track));
             }
@@ -1249,32 +1215,20 @@ impl UiHost for Host {
                 self.app.update_settings(SettingsPatch { theme_mode: Some(theme_mode), ..Default::default() });
             }
             Action::SetAccent { accent_id } => {
-                self.app.update_settings(SettingsPatch {
-                    accent_color: Some(accent_id),
-                    ..Default::default()
-                });
+                self.app.update_settings(SettingsPatch { accent_color: Some(accent_id), ..Default::default() });
             }
             Action::SetVolumeNormalization { enabled } => {
-                self.app.update_settings(SettingsPatch {
-                    volume_normalization_enabled: Some(enabled),
-                    ..Default::default()
-                });
+                self.app.update_settings(SettingsPatch { volume_normalization_enabled: Some(enabled), ..Default::default() });
             }
             Action::SetCrossfadeSeconds { seconds } => {
                 self.player.set_crossfade_seconds(seconds);
                 self.app.update_settings(SettingsPatch { crossfade_seconds: Some(seconds), ..Default::default() });
             }
             Action::SetShowVolumeButtonOnNowPlaying { enabled } => {
-                self.app.update_settings(SettingsPatch {
-                    show_volume_button_on_now_playing: Some(enabled),
-                    ..Default::default()
-                });
+                self.app.update_settings(SettingsPatch { show_volume_button_on_now_playing: Some(enabled), ..Default::default() });
             }
             Action::SetDiscordRichPresence { enabled } => {
-                self.app.update_settings(SettingsPatch {
-                    discord_rich_presence_enabled: Some(enabled),
-                    ..Default::default()
-                });
+                self.app.update_settings(SettingsPatch { discord_rich_presence_enabled: Some(enabled), ..Default::default() });
             }
             Action::ResetSettings => {
                 self.app.reset_settings(ThemeMode::Light);
@@ -1413,12 +1367,10 @@ impl Host {
         });
         let context = context.or_else(|| {
             let found = self.app.store().read(|s| {
-                s.library.roots_with_library().iter().find_map(|r| {
-                    r.playlists
-                        .iter()
-                        .find(|p| p.track_file_ids.contains(&file_id))
-                        .map(|p| (r.root.id.clone(), p.id.clone()))
-                })
+                s.library
+                    .roots_with_library()
+                    .iter()
+                    .find_map(|r| r.playlists.iter().find(|p| p.track_file_ids.contains(&file_id)).map(|p| (r.root.id.clone(), p.id.clone())))
             });
             found.and_then(|(root_id, playlist_id)| self.context_for(&root_id, &playlist_id))
         });
@@ -1537,10 +1489,7 @@ impl Host {
             && cursor < input.entries.len()
         {
             let at = input.position_seconds;
-            input.entries.insert(
-                cursor,
-                beatseam_core::lyrics::LyricLine { time_seconds: Some(at), text: String::new(), translation: None },
-            );
+            input.entries.insert(cursor, beatseam_core::lyrics::LyricLine { time_seconds: Some(at), text: String::new(), translation: None });
             input.cursor = Some(cursor + 1);
         }
     }
@@ -1624,9 +1573,6 @@ impl Host {
         None
     }
 }
-
-
-
 
 #[cfg(test)]
 mod tests {

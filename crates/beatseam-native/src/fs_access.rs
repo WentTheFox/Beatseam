@@ -59,14 +59,23 @@ impl StdFileAccess {
         if let Some(existing) = roots.iter().find(|r| r.granted.id == id) {
             return Ok(existing.granted.clone());
         }
-        let name = display_name.map(str::to_owned).or_else(|| clean.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_else(|| clean.display().to_string());
+        let name = display_name
+            .map(str::to_owned)
+            .or_else(|| clean.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| clean.display().to_string());
         let granted = GrantedRoot { id, display_name: name, kind, removable: true };
         roots.push(Root { granted: granted.clone(), path: clean });
         Ok(granted)
     }
 
     fn root_path(&self, root_id: &str) -> Result<PathBuf, FileAccessError> {
-        self.roots.lock().unwrap().iter().find(|r| r.granted.id == root_id).map(|r| r.path.clone()).ok_or_else(|| FileAccessError::UnknownRoot(root_id.to_owned()))
+        self.roots
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|r| r.granted.id == root_id)
+            .map(|r| r.path.clone())
+            .ok_or_else(|| FileAccessError::UnknownRoot(root_id.to_owned()))
     }
 
     /// The absolute path of a root-relative path. Anything that could leave the root (`..`, an absolute path, a drive prefix) is
@@ -85,7 +94,13 @@ impl StdFileAccess {
 
     fn file_ref(root_id: &str, relative_path: &str, metadata: &std::fs::Metadata) -> FileRef {
         let modified_ms = metadata.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0.0, |d| d.as_secs_f64() * 1000.0);
-        FileRef { id: format!("{root_id}:{relative_path}"), name: relative_path.rsplit('/').next().unwrap_or(relative_path).to_owned(), relative_path: relative_path.to_owned(), size_bytes: metadata.len(), last_modified_ms: modified_ms }
+        FileRef {
+            id: format!("{root_id}:{relative_path}"),
+            name: relative_path.rsplit('/').next().unwrap_or(relative_path).to_owned(),
+            relative_path: relative_path.to_owned(),
+            size_bytes: metadata.len(),
+            last_modified_ms: modified_ms,
+        }
     }
 
     fn path_of(&self, file: &FileRef) -> Result<PathBuf, FileAccessError> {
@@ -221,7 +236,10 @@ mod tests {
         let rock = block_on(access.list_directory(&root.id, Some("Rock"), opts())).unwrap();
         assert_eq!(rock.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["A Song.lrc", "A Song.mp3", "b side.mp3"], "case-insensitive order");
         let EntryKind::File(song) = &rock[1].kind else { panic!("a file") };
-        assert_eq!((song.id.clone(), song.relative_path.as_str(), song.name.as_str(), song.size_bytes), (format!("{}:Rock/A Song.mp3", root.id), "Rock/A Song.mp3", "A Song.mp3", 7));
+        assert_eq!(
+            (song.id.clone(), song.relative_path.as_str(), song.name.as_str(), song.size_bytes),
+            (format!("{}:Rock/A Song.mp3", root.id), "Rock/A Song.mp3", "A Song.mp3", 7)
+        );
         assert!(song.last_modified_ms > 1_500_000_000_000.0, "a plausible modified time in ms: {}", song.last_modified_ms);
         assert_eq!(rock[1].relative_path, "Rock/A Song.mp3");
     }
@@ -271,7 +289,8 @@ mod tests {
         block_on(access.write_file_text(&root.id, "Mix.m3u8", "#EXTM3U\nnew\n")).unwrap();
         assert_eq!(std::fs::read_to_string(library.dir.join("Music/Mix.m3u8")).unwrap(), "#EXTM3U\nnew\n");
         block_on(access.write_file_text(&root.id, "Rock/New.m3u8", "x")).unwrap();
-        let names: Vec<String> = std::fs::read_dir(library.dir.join("Music/Rock")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let names: Vec<String> =
+            std::fs::read_dir(library.dir.join("Music/Rock")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         assert!(names.iter().all(|n| !n.contains("beatseam-tmp")), "{names:?}");
         assert!(block_on(access.write_file_text(&root.id, "NoSuchFolder/x.m3u8", "x")).is_err(), "the parent must already exist");
     }

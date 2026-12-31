@@ -7,27 +7,15 @@ use crate::app_view::{BeatseamAppView, UiHost, button, click_action, icon_button
 use crate::theme::Palette;
 use crate::widgets::*;
 
-pub(crate) fn render_library_pane<H: UiHost + 'static>(
-    model: &AppViewModel,
-    palette: &Palette,
-    weak: &WeakEntity<BeatseamAppView<H>>,
-) -> AnyElement {
+pub(crate) fn render_library_pane<H: UiHost + 'static>(model: &AppViewModel, palette: &Palette, weak: &WeakEntity<BeatseamAppView<H>>) -> AnyElement {
     let Some(library) = &model.library else {
         return div().into_any_element();
     };
     let mut sections: Vec<AnyElement> = Vec::new();
 
     if let Some(error) = &library.error {
-        sections.push(
-            div()
-                .w_full()
-                .p(px(12.0))
-                .rounded(px(10.0))
-                .bg(palette.error.alpha(0.12))
-                .text_color(palette.error)
-                .child(error.clone())
-                .into_any_element(),
-        );
+        sections
+            .push(div().w_full().p(px(12.0)).rounded(px(10.0)).bg(palette.error.alpha(0.12)).text_color(palette.error).child(error.clone()).into_any_element());
     }
     if library.is_loading_roots {
         sections.push(
@@ -68,14 +56,7 @@ pub(crate) fn render_library_pane<H: UiHost + 'static>(
                         .flex_col()
                         .min_w(px(0.0))
                         .child(div().text_size(px(12.0)).text_color(palette.text_alpha(0.7)).child(card.heading.clone()))
-                        .child(
-                            div()
-                                .text_size(px(15.0))
-                                .line_height(px(20.0))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .truncate()
-                                .child(card.title.clone()),
-                        )
+                        .child(div().text_size(px(15.0)).line_height(px(20.0)).font_weight(gpui::FontWeight::SEMIBOLD).truncate().child(card.title.clone()))
                         .child(div().text_size(px(12.0)).text_color(palette.text_alpha(0.6)).child(card.meta.clone())),
                 )
                 .into_any_element(),
@@ -142,14 +123,7 @@ pub(crate) fn render_library_pane<H: UiHost + 'static>(
             );
         }
         if let Some(message) = root.no_playlists_message {
-            rows.push(
-                div()
-                    .px(px(10.0))
-                    .py(px(8.0))
-                    .text_color(palette.text_alpha(0.55))
-                    .child(message)
-                    .into_any_element(),
-            );
+            rows.push(div().px(px(10.0)).py(px(8.0)).text_color(palette.text_alpha(0.55)).child(message).into_any_element());
         }
         let mut header_actions: Vec<AnyElement> = Vec::new();
         header_actions.push(icon_button(
@@ -202,13 +176,7 @@ pub(crate) fn render_library_pane<H: UiHost + 'static>(
                         .items_center()
                         .justify_between()
                         .child(
-                            div()
-                                
-                                .text_size(px(16.0))
-                                .line_height(px(21.0))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .truncate()
-                                .child(root.display_name.clone()),
+                            div().text_size(px(16.0)).line_height(px(21.0)).font_weight(gpui::FontWeight::SEMIBOLD).truncate().child(root.display_name.clone()),
                         )
                         .child(div().flex().flex_row().items_center().gap(px(2.0)).children(header_actions)),
                 )
@@ -267,14 +235,7 @@ pub(crate) fn render_library_pane<H: UiHost + 'static>(
             .flex_row()
             .items_center()
             .justify_between()
-            .child(
-                div()
-                    
-                    .text_size(px(22.0))
-                    .line_height(px(28.0))
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .child(library.title),
-            )
+            .child(div().text_size(px(22.0)).line_height(px(28.0)).font_weight(gpui::FontWeight::BOLD).child(library.title))
             .child(super::header::render_header_actions(model, palette, weak))
             .into_any_element(),
     );

@@ -23,21 +23,10 @@ pub(crate) fn render_now_playing<H: UiHost + 'static>(
     // Header row.
     let mut header_children: Vec<AnyElement> = Vec::new();
     if let Some(back) = &now.back {
-        header_children.push(icon_button(
-            weak,
-            "now-playing-back",
-            &back.label,
-            Icon::Back,
-            Some(back.action.clone()),
-            back.enabled,
-            palette,
-            20.0,
-            None,
-        ));
+        header_children.push(icon_button(weak, "now-playing-back", &back.label, Icon::Back, Some(back.action.clone()), back.enabled, palette, 20.0, None));
     }
     header_children.push(
         div()
-            
             .flex_1()
             .min_w(px(0.0))
             .text_size(px(17.0))
@@ -48,29 +37,10 @@ pub(crate) fn render_now_playing<H: UiHost + 'static>(
             .into_any_element(),
     );
     header_children.push(super::header::render_header_actions(model, palette, weak));
-    children.push(
-        div()
-            .w_full()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(8.0))
-            .px(px(16.0))
-            .py(px(12.0))
-            .children(header_children)
-            .into_any_element(),
-    );
+    children.push(div().w_full().flex().flex_row().items_center().gap(px(8.0)).px(px(16.0)).py(px(12.0)).children(header_children).into_any_element());
 
     // Disc art.
-    children.push(
-        div()
-            .w_full()
-            .flex()
-            .justify_center()
-            .py(px(8.0))
-            .child(render_crossfade_art(&now.art, palette))
-            .into_any_element(),
-    );
+    children.push(div().w_full().flex().justify_center().py(px(8.0)).child(render_crossfade_art(&now.art, palette)).into_any_element());
 
     // Title / up-next.
     let mut title_block = div()
@@ -80,16 +50,7 @@ pub(crate) fn render_now_playing<H: UiHost + 'static>(
         .items_center()
         .gap(px(4.0))
         .px(px(24.0))
-        .child(
-            div()
-                
-                .text_center()
-                .text_size(px(20.0))
-                .line_height(px(26.0))
-                .font_weight(gpui::FontWeight::BOLD)
-                .truncate()
-                .child(now.title.clone()),
-        );
+        .child(div().text_center().text_size(px(20.0)).line_height(px(26.0)).font_weight(gpui::FontWeight::BOLD).truncate().child(now.title.clone()));
     if now.is_loading {
         title_block = title_block.child(caption_text("Loading...", palette.text_alpha(0.65)));
     }
@@ -162,11 +123,7 @@ pub(crate) fn render_now_playing<H: UiHost + 'static>(
             .cursor_pointer()
             .when(!controls.play_pause.enabled, |d| d.opacity(0.45))
             .when(controls.play_pause.enabled, |d| d.on_click(click_action(weak, controls.play_pause.action.clone())))
-            .child(icon_element(
-                if controls.play_pause.label == "Pause" { Icon::Pause } else { Icon::Play },
-                palette.bg,
-                28.0,
-            ))
+            .child(icon_element(if controls.play_pause.label == "Pause" { Icon::Pause } else { Icon::Play }, palette.bg, 28.0))
             .into_any_element(),
     );
     transport.push(icon_button(
@@ -191,16 +148,7 @@ pub(crate) fn render_now_playing<H: UiHost + 'static>(
         22.0,
         Some(if controls.loop_active { palette.accent } else { palette.text_alpha(0.55) }),
     ));
-    let mut controls_row = div()
-        .w_full()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .gap(px(10.0))
-        .px(px(16.0))
-        .pt(px(8.0))
-        .children(transport);
+    let mut controls_row = div().w_full().flex().flex_row().items_center().justify_center().gap(px(10.0)).px(px(16.0)).pt(px(8.0)).children(transport);
     if controls.show_volume_button {
         controls_row = controls_row.child(
             div()
@@ -360,11 +308,7 @@ fn paint_circle(window: &mut gpui::Window, center: Point<gpui::Pixels>, radius: 
     window.paint_quad(fill(bounds, color).corner_radii(px(radius)));
 }
 
-fn render_lyrics<H: UiHost + 'static>(
-    lyrics: &beatseam_viewmodel::LyricsModel,
-    palette: &Palette,
-    weak: &WeakEntity<BeatseamAppView<H>>,
-) -> AnyElement {
+fn render_lyrics<H: UiHost + 'static>(lyrics: &beatseam_viewmodel::LyricsModel, palette: &Palette, weak: &WeakEntity<BeatseamAppView<H>>) -> AnyElement {
     let mut children: Vec<AnyElement> = Vec::new();
     if let Some(error) = &lyrics.error {
         children.push(body_text(error.clone(), palette.error));
@@ -417,13 +361,7 @@ fn render_lyrics<H: UiHost + 'static>(
                 );
             if let Some(translation) = &line.translation {
                 let opacity = line.translation_opacity.unwrap_or(line.opacity * 0.75);
-                line_el = line_el.child(
-                    div()
-                        .text_size(px(13.0))
-                        .line_height(px(18.0))
-                        .text_color(palette.text.alpha(opacity))
-                        .child(translation.clone()),
-                );
+                line_el = line_el.child(div().text_size(px(13.0)).line_height(px(18.0)).text_color(palette.text.alpha(opacity)).child(translation.clone()));
             }
             if let Some(action) = &line.seek_action {
                 line_el = line_el.cursor_pointer().on_click(click_action(weak, action.clone()));

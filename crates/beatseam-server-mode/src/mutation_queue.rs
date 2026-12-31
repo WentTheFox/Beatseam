@@ -117,7 +117,12 @@ impl<S: LibraryStore + 'static, A: MutationSender + 'static> Drop for FlushEnd<'
 
 impl<S: LibraryStore + 'static, A: MutationSender + 'static> MutationQueue<S, A> {
     /// Loads what was left waiting by an earlier run.
-    pub async fn open(store: Arc<S>, get_api: impl Fn() -> Option<Arc<A>> + 'static, new_id: impl Fn() -> String + 'static, spawn: Spawn) -> Result<Self, StoreError> {
+    pub async fn open(
+        store: Arc<S>,
+        get_api: impl Fn() -> Option<Arc<A>> + 'static,
+        new_id: impl Fn() -> String + 'static,
+        spawn: Spawn,
+    ) -> Result<Self, StoreError> {
         let raw = store.get_setting(QUEUE_KEY).await?;
         // A corrupt value is an empty queue; an entry that no longer parses is dropped on its own.
         let queue: Vec<MutationDto> = match raw.as_deref().filter(|r| !r.is_empty()).map(serde_json::from_str::<serde_json::Value>) {
@@ -293,8 +298,16 @@ mod tests {
             let next = self.script.borrow_mut().pop_front();
             match next {
                 Some(Err(e)) => Err(e),
-                Some(Ok(statuses)) => Ok(MutationsResponseDto { results: mutations.iter().zip(statuses).map(|(m, (status, error))| MutationResultDto { op_id: m.op_id().into(), status, error: error.map(str::to_owned) }).collect() }),
-                None => Ok(MutationsResponseDto { results: mutations.iter().map(|m| MutationResultDto { op_id: m.op_id().into(), status: MutationStatus::Applied, error: None }).collect() }),
+                Some(Ok(statuses)) => Ok(MutationsResponseDto {
+                    results: mutations
+                        .iter()
+                        .zip(statuses)
+                        .map(|(m, (status, error))| MutationResultDto { op_id: m.op_id().into(), status, error: error.map(str::to_owned) })
+                        .collect(),
+                }),
+                None => Ok(MutationsResponseDto {
+                    results: mutations.iter().map(|m| MutationResultDto { op_id: m.op_id().into(), status: MutationStatus::Applied, error: None }).collect(),
+                }),
             }
         }
     }
@@ -316,7 +329,12 @@ mod tests {
         }
     }
 
-    fn open_on(pool: &Rc<Pool>, sender: &Rc<Scripted>, store: &Arc<MemoryLibraryStore>, signed_in: &Rc<Cell<bool>>) -> MutationQueue<MemoryLibraryStore, RcSender> {
+    fn open_on(
+        pool: &Rc<Pool>,
+        sender: &Rc<Scripted>,
+        store: &Arc<MemoryLibraryStore>,
+        signed_in: &Rc<Cell<bool>>,
+    ) -> MutationQueue<MemoryLibraryStore, RcSender> {
         let counter = Rc::new(Cell::new(0));
         let (s, st, si, p) = (sender.clone(), store.clone(), signed_in.clone(), pool.clone());
         let opened = pool.spawn(async move {
@@ -398,7 +416,10 @@ mod tests {
         f.run(async move { q.flush().await });
         assert_eq!(f.sender.calls.borrow()[0].iter().map(|m| m.op_id()).collect::<Vec<_>>(), ["op1", "op2"]);
         assert_eq!(reopened.get_state().pending, 0);
-        let stored = f.run({ let s = f.store.clone(); async move { s.get_setting("serverMode.mutationQueue").await.unwrap() } });
+        let stored = f.run({
+            let s = f.store.clone();
+            async move { s.get_setting("serverMode.mutationQueue").await.unwrap() }
+        });
         assert_eq!(stored.as_deref(), Some("[]"));
     }
 
@@ -534,11 +555,17 @@ mod tests {
     fn a_corrupt_saved_queue_is_empty_and_an_unreadable_entry_is_dropped_alone() {
         let f = fixture();
         for raw in ["not json", "{}", ""] {
-            f.run({ let s = f.store.clone(); async move { s.put_setting("serverMode.mutationQueue", raw).await.unwrap() } });
+            f.run({
+                let s = f.store.clone();
+                async move { s.put_setting("serverMode.mutationQueue", raw).await.unwrap() }
+            });
             assert_eq!(open_on(&f.pool, &f.sender, &f.store, &f.signed_in).get_state().pending, 0, "{raw}");
         }
         let mixed = r#"[{"type":"playlist.delete","opId":"x","id":"p"},{"type":"nonsense"}]"#;
-        f.run({ let s = f.store.clone(); async move { s.put_setting("serverMode.mutationQueue", mixed).await.unwrap() } });
+        f.run({
+            let s = f.store.clone();
+            async move { s.put_setting("serverMode.mutationQueue", mixed).await.unwrap() }
+        });
         assert_eq!(open_on(&f.pool, &f.sender, &f.store, &f.signed_in).get_state().pending, 1);
     }
 }

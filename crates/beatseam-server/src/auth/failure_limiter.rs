@@ -14,10 +14,7 @@ struct Entry {
 
 impl FailureLimiter {
     pub fn new(window_ms: i64) -> Self {
-        Self {
-            entries: Mutex::new(HashMap::new()),
-            window_ms,
-        }
+        Self { entries: Mutex::new(HashMap::new()), window_ms }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
@@ -26,9 +23,7 @@ impl FailureLimiter {
 
     pub fn is_blocked(&self, key: &str, max: u32, now_ms: i64) -> bool {
         let entries = self.lock();
-        entries
-            .get(key)
-            .is_some_and(|entry| entry.reset_at > now_ms && entry.count >= max)
+        entries.get(key).is_some_and(|entry| entry.reset_at > now_ms && entry.count >= max)
     }
 
     pub fn record_failure(&self, key: &str, now_ms: i64) {
@@ -42,13 +37,7 @@ impl FailureLimiter {
         if entries.len() > 10_000 {
             entries.retain(|_, entry| entry.reset_at > now_ms);
         }
-        entries.insert(
-            key.to_owned(),
-            Entry {
-                count: 1,
-                reset_at: now_ms + self.window_ms,
-            },
-        );
+        entries.insert(key.to_owned(), Entry { count: 1, reset_at: now_ms + self.window_ms });
     }
 
     pub fn clear(&self, key: &str) {

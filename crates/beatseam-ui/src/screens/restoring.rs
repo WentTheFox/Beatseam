@@ -56,7 +56,6 @@ fn render_restoring_screen(restoring: &RestoringModel, palette: &Palette) -> Any
                 .gap(px(20.0))
                 .child(
                     div()
-                        
                         .text_size(px(beatseam_viewmodel::tokens::font::XXL))
                         .line_height(px(beatseam_viewmodel::tokens::line_height::DISPLAY))
                         .font_weight(gpui::FontWeight::BOLD)

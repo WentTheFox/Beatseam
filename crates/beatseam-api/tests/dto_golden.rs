@@ -26,7 +26,10 @@ fn normalize(v: Value, nullable_optional: bool) -> Value {
         Value::Number(n) => Value::Number(Number::from_f64(n.as_f64().unwrap()).unwrap()),
         Value::Array(items) => Value::Array(items.into_iter().map(|i| normalize(i, nullable_optional)).collect()),
         Value::Object(map) => Value::Object(
-            map.into_iter().filter(|(k, v)| !(nullable_optional && v.is_null() && NULL_MEANS_ABSENT.contains(&k.as_str()))).map(|(k, v)| (k, normalize(v, nullable_optional))).collect(),
+            map.into_iter()
+                .filter(|(k, v)| !(nullable_optional && v.is_null() && NULL_MEANS_ABSENT.contains(&k.as_str())))
+                .map(|(k, v)| (k, normalize(v, nullable_optional)))
+                .collect(),
         ),
         other => other,
     }

@@ -8,11 +8,7 @@ pub fn color(value: &str) -> Rgba {
     let value = value.trim();
     if let Some(hex) = value.strip_prefix('#') {
         if hex.len() == 6
-            && let (Ok(r), Ok(g), Ok(b)) = (
-                u8::from_str_radix(&hex[0..2], 16),
-                u8::from_str_radix(&hex[2..4], 16),
-                u8::from_str_radix(&hex[4..6], 16),
-            )
+            && let (Ok(r), Ok(g), Ok(b)) = (u8::from_str_radix(&hex[0..2], 16), u8::from_str_radix(&hex[2..4], 16), u8::from_str_radix(&hex[4..6], 16))
         {
             return rgb((u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b));
         }
@@ -21,12 +17,7 @@ pub fn color(value: &str) -> Rgba {
     if let Some(inner) = value.strip_prefix("rgba(").and_then(|v| v.strip_suffix(')')) {
         let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
         if parts.len() == 4
-            && let (Ok(r), Ok(g), Ok(b), Ok(a)) = (
-                parts[0].parse::<u8>(),
-                parts[1].parse::<u8>(),
-                parts[2].parse::<u8>(),
-                parts[3].parse::<f32>(),
-            )
+            && let (Ok(r), Ok(g), Ok(b), Ok(a)) = (parts[0].parse::<u8>(), parts[1].parse::<u8>(), parts[2].parse::<u8>(), parts[3].parse::<f32>())
         {
             return rgba(color_with_alpha((u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b), a));
         }

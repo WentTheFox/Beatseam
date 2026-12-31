@@ -23,7 +23,13 @@ pub struct Store<S> {
 
 impl<S: 'static> Store<S> {
     pub fn new(state: S) -> Self {
-        Self { state: RefCell::new(state), listeners: RefCell::new(Vec::new()), next_listener: Cell::new(0), queue: RefCell::new(VecDeque::new()), dispatching: Cell::new(false) }
+        Self {
+            state: RefCell::new(state),
+            listeners: RefCell::new(Vec::new()),
+            next_listener: Cell::new(0),
+            queue: RefCell::new(VecDeque::new()),
+            dispatching: Cell::new(false),
+        }
     }
 
     /// Reads (never clones the whole state): pass a closure that picks out what you need.

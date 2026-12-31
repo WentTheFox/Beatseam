@@ -31,11 +31,7 @@ pub fn generate_recovery_codes(count: usize) -> Vec<String> {
 
 /// Case, dashes and spaces don't matter when typing a code back in.
 pub fn normalize_recovery_code(input: &str) -> String {
-    input
-        .to_ascii_uppercase()
-        .chars()
-        .filter(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit())
-        .collect()
+    input.to_ascii_uppercase().chars().filter(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit()).collect()
 }
 
 pub fn hash_recovery_code(code: &str) -> String {

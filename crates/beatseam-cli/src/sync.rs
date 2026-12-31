@@ -7,9 +7,7 @@ use beatseam_api::client::{DeviceSignInProgress, DeviceSignInResult};
 use beatseam_core::library_store::LibraryStore;
 use beatseam_core::tasks::Runtime;
 use beatseam_native::SqliteLibraryStore;
-use beatseam_server_mode::{
-    DEFAULT_ID_LENGTH, NoSecretStore, ServerMode, ServerModeDeps, SyncKind, random_id,
-};
+use beatseam_server_mode::{DEFAULT_ID_LENGTH, NoSecretStore, ServerMode, ServerModeDeps, SyncKind, random_id};
 
 use crate::runtime::{CliRuntime, SharedRuntime};
 use crate::transport::UreqTransport;
@@ -63,11 +61,7 @@ pub fn run(server: &str, db: &Path) -> Result<(), String> {
             m.sign_in_with_device_code(
                 &server,
                 |progress| match progress {
-                    DeviceSignInProgress::Code {
-                        user_code,
-                        verification_uri,
-                        ..
-                    } => {
+                    DeviceSignInProgress::Code { user_code, verification_uri, .. } => {
                         eprintln!("Open {verification_uri} and enter the code {user_code}");
                     }
                     DeviceSignInProgress::Waiting => {}
@@ -103,19 +97,10 @@ pub fn run(server: &str, db: &Path) -> Result<(), String> {
         eprintln!("sync error: {error}");
     }
     let s = store.clone();
-    let (tracks, playlists) = drive(&runtime, async move {
-        (
-            s.list_all_tracks().await.map(|t| t.len()),
-            s.list_all_playlists().await.map(|p| p.len()),
-        )
-    });
+    let (tracks, playlists) = drive(&runtime, async move { (s.list_all_tracks().await.map(|t| t.len()), s.list_all_playlists().await.map(|p| p.len())) });
     println!(
         "{kind}{}: {} tracks, {} playlists",
-        if outcome.changed {
-            " (library changed)"
-        } else {
-            ""
-        },
+        if outcome.changed { " (library changed)" } else { "" },
         tracks.map_err(|e| e.to_string())?,
         playlists.map_err(|e| e.to_string())?
     );

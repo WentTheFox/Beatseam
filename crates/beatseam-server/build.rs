@@ -23,12 +23,8 @@ fn main() {
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("out dir"));
     let node_modules = manifest_dir.join("../../node_modules");
 
-    let webauthn = find_pnpm_file(
-        &node_modules,
-        "@simplewebauthn+browser@",
-        "@simplewebauthn/browser/dist/bundle/index.umd.min.js",
-    )
-    .unwrap_or_else(|| b"/* webauthn bundle unavailable at build time */".to_vec());
+    let webauthn = find_pnpm_file(&node_modules, "@simplewebauthn+browser@", "@simplewebauthn/browser/dist/bundle/index.umd.min.js")
+        .unwrap_or_else(|| b"/* webauthn bundle unavailable at build time */".to_vec());
     let qrcode = find_pnpm_file(&node_modules, "qrcode-generator@", "qrcode-generator/qrcode.js")
         .unwrap_or_else(|| b"/* qrcode bundle unavailable at build time */".to_vec());
     std::fs::write(out_dir.join("webauthn.js"), webauthn).expect("write webauthn asset");

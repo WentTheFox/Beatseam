@@ -13,17 +13,13 @@ use beatseam_core::library_scan::ScanCoordinator;
 use beatseam_core::library_scan::prune_orphaned_root_data;
 use beatseam_core::library_store::{LibraryStore, PlaylistRecord, TrackRecord};
 use beatseam_core::lyrics::{LyricsLoader, MatchLibraryLyricsOptions, match_library_lyrics};
-use beatseam_core::metadata::{
-    ImmediateIdle, MetadataService, MetadataTask, NoHttp, ScanMetadataProgress, scan_library_metadata_queued,
-};
+use beatseam_core::metadata::{ImmediateIdle, MetadataService, MetadataTask, NoHttp, ScanMetadataProgress, scan_library_metadata_queued};
 use beatseam_core::offline::{DownloadTarget, LocalMatches, OfflineLibrary, OfflineSource};
 use beatseam_core::playback::PlaylistPlayer;
-use beatseam_core::tasks::{Runtime, TaskQueue};
-use beatseam_server_mode::{
-    CoverFetch, CoverFetchError, DEFAULT_ID_LENGTH, ModeAwareFileAccess, ServerMode, SyncKind, UserPlaylistDeps, random_id,
-};
-use beatseam_tags::LoftyTagReader;
 use beatseam_core::tasks::{LocalRuntime, SharedRuntime};
+use beatseam_core::tasks::{Runtime, TaskQueue};
+use beatseam_server_mode::{CoverFetch, CoverFetchError, DEFAULT_ID_LENGTH, ModeAwareFileAccess, ServerMode, SyncKind, UserPlaylistDeps, random_id};
+use beatseam_tags::LoftyTagReader;
 
 use crate::platform::{self, CoverResizer, LocalFiles};
 use crate::secrets::HostSecretStore;
@@ -64,10 +60,7 @@ impl OfflineSource for DownloadSource {
         let cell = self.server.borrow();
         let mode = cell.as_ref()?;
         let api = mode.get_api()?;
-        Some(DownloadTarget {
-            url: api.url(&api.stream_path_for_file_id(file_id)),
-            headers: api.auth_headers(&[]),
-        })
+        Some(DownloadTarget { url: api.url(&api.stream_path_for_file_id(file_id)), headers: api.auth_headers(&[]) })
     }
 }
 
@@ -127,17 +120,9 @@ impl HostJobs {
         let queue_started = web_time::Instant::now();
         let queue = TaskQueue::new(move || queue_started.elapsed().as_millis() as u64);
         let coordinator = ScanCoordinator::new(queue.clone());
-        let metadata = Arc::new(MetadataService::with_parts(
-            files.clone(),
-            store.clone(),
-            Arc::new(LoftyTagReader),
-            Arc::new(NoHttp),
-            Arc::new(CoverResizer),
-        ));
+        let metadata = Arc::new(MetadataService::with_parts(files.clone(), store.clone(), Arc::new(LoftyTagReader), Arc::new(NoHttp), Arc::new(CoverResizer)));
         let started = web_time::Instant::now();
-        let loader = Arc::new(LyricsLoader::new(files.clone(), store.clone(), move || {
-            started.elapsed().as_millis() as u64
-        }));
+        let loader = Arc::new(LyricsLoader::new(files.clone(), store.clone(), move || started.elapsed().as_millis() as u64));
         Self { files, store, runtime, coordinator, queue, metadata, loader, server, scanning, scanned, matches, local_files }
     }
 
@@ -155,17 +140,9 @@ impl HostJobs {
 }
 
 impl LibraryJobs for HostJobs {
-    async fn scan_root(
-        &self,
-        root_id: &str,
-        display_name: &str,
-    ) -> Result<(), beatseam_core::library_scan::LibraryError> {
+    async fn scan_root(&self, root_id: &str, display_name: &str) -> Result<(), beatseam_core::library_scan::LibraryError> {
         self.scanning.borrow_mut().insert(root_id.to_owned());
-        let result = self
-            .coordinator
-            .scan_root_coordinated(&*self.files, &*self.store, root_id, Some(display_name))
-            .await
-            .map(drop);
+        let result = self.coordinator.scan_root_coordinated(&*self.files, &*self.store, root_id, Some(display_name)).await.map(drop);
         self.scanning.borrow_mut().remove(root_id);
         result
     }
@@ -247,10 +224,7 @@ impl LibraryJobs for HostJobs {
 
     async fn find_unplaylisted(&self, root_id: &str, root_display_name: &str) -> Result<Vec<TrackRecord>, String> {
         if !self.server_active() {
-            self.coordinator
-                .scan_root_coordinated(&*self.files, &*self.store, root_id, Some(root_display_name))
-                .await
-                .map_err(|e| e.to_string())?;
+            self.coordinator.scan_root_coordinated(&*self.files, &*self.store, root_id, Some(root_display_name)).await.map_err(|e| e.to_string())?;
         }
         let playlists = self.store.list_playlists(root_id).await.map_err(|e| e.to_string())?;
         let referenced: HashSet<&str> = playlists.iter().flat_map(|p| p.track_file_ids.iter().map(String::as_str)).collect();
@@ -265,72 +239,48 @@ impl LibraryJobs for HostJobs {
     async fn user_playlist_create(&self, name: &str, file_ids: &[String]) -> Result<PlaylistRecord, String> {
         let mode = self.server.borrow().clone().ok_or("not signed in")?;
         let new_id = || random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH);
-        let deps = UserPlaylistDeps {
-            store: &*self.store,
-            queue: mode.mutations(),
-            first_root_id: mode.roots().first().map(|r| r.id.clone()),
-            new_id: &new_id,
-        };
+        let deps =
+            UserPlaylistDeps { store: &*self.store, queue: mode.mutations(), first_root_id: mode.roots().first().map(|r| r.id.clone()), new_id: &new_id };
         deps.create(name, file_ids).await.map_err(|e| e.to_string())
     }
 
     async fn user_playlist_add(&self, id: &str, file_ids: &[String], at_start: bool) -> Result<PlaylistRecord, String> {
         let mode = self.server.borrow().clone().ok_or("not signed in")?;
         let new_id = || random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH);
-        let deps = UserPlaylistDeps {
-            store: &*self.store,
-            queue: mode.mutations(),
-            first_root_id: mode.roots().first().map(|r| r.id.clone()),
-            new_id: &new_id,
-        };
+        let deps =
+            UserPlaylistDeps { store: &*self.store, queue: mode.mutations(), first_root_id: mode.roots().first().map(|r| r.id.clone()), new_id: &new_id };
         deps.add_tracks(id, file_ids, at_start).await.map_err(|e| e.to_string())
     }
 
     async fn user_playlist_remove(&self, id: &str, file_ids: &[String]) -> Result<PlaylistRecord, String> {
         let mode = self.server.borrow().clone().ok_or("not signed in")?;
         let new_id = || random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH);
-        let deps = UserPlaylistDeps {
-            store: &*self.store,
-            queue: mode.mutations(),
-            first_root_id: mode.roots().first().map(|r| r.id.clone()),
-            new_id: &new_id,
-        };
+        let deps =
+            UserPlaylistDeps { store: &*self.store, queue: mode.mutations(), first_root_id: mode.roots().first().map(|r| r.id.clone()), new_id: &new_id };
         deps.remove_tracks(id, file_ids).await.map_err(|e| e.to_string())
     }
 
     async fn user_playlist_set(&self, id: &str, file_ids: &[String]) -> Result<PlaylistRecord, String> {
         let mode = self.server.borrow().clone().ok_or("not signed in")?;
         let new_id = || random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH);
-        let deps = UserPlaylistDeps {
-            store: &*self.store,
-            queue: mode.mutations(),
-            first_root_id: mode.roots().first().map(|r| r.id.clone()),
-            new_id: &new_id,
-        };
+        let deps =
+            UserPlaylistDeps { store: &*self.store, queue: mode.mutations(), first_root_id: mode.roots().first().map(|r| r.id.clone()), new_id: &new_id };
         deps.set_tracks(id, file_ids).await.map_err(|e| e.to_string())
     }
 
     async fn user_playlist_rename(&self, id: &str, name: &str) -> Result<PlaylistRecord, String> {
         let mode = self.server.borrow().clone().ok_or("not signed in")?;
         let new_id = || random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH);
-        let deps = UserPlaylistDeps {
-            store: &*self.store,
-            queue: mode.mutations(),
-            first_root_id: mode.roots().first().map(|r| r.id.clone()),
-            new_id: &new_id,
-        };
+        let deps =
+            UserPlaylistDeps { store: &*self.store, queue: mode.mutations(), first_root_id: mode.roots().first().map(|r| r.id.clone()), new_id: &new_id };
         deps.rename(id, name).await.map_err(|e| e.to_string())
     }
 
     async fn user_playlist_delete(&self, id: &str) -> Result<(), String> {
         let mode = self.server.borrow().clone().ok_or("not signed in")?;
         let new_id = || random_id(&mut platform::random_bytes, DEFAULT_ID_LENGTH);
-        let deps = UserPlaylistDeps {
-            store: &*self.store,
-            queue: mode.mutations(),
-            first_root_id: mode.roots().first().map(|r| r.id.clone()),
-            new_id: &new_id,
-        };
+        let deps =
+            UserPlaylistDeps { store: &*self.store, queue: mode.mutations(), first_root_id: mode.roots().first().map(|r| r.id.clone()), new_id: &new_id };
         deps.delete(id).await.map_err(|e| e.to_string())
     }
 }

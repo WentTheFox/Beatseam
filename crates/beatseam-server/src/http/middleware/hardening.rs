@@ -27,13 +27,7 @@ impl Hardening {
         if path.starts_with("/api/v1") {
             headers.insert(
                 laravel::http::header::HeaderName::from_static("x-beatseam-api-versions"),
-                SUPPORTED_API_VERSIONS
-                    .iter()
-                    .map(u32::to_string)
-                    .collect::<Vec<_>>()
-                    .join(",")
-                    .parse()
-                    .expect("version list header"),
+                SUPPORTED_API_VERSIONS.iter().map(u32::to_string).collect::<Vec<_>>().join(",").parse().expect("version list header"),
             );
         }
     }
@@ -43,8 +37,7 @@ fn has_nul_in_url(request: &Request) -> bool {
     let uri = request.uri();
     let raw = uri.path_and_query().map_or("", |part| part.as_str());
     let bytes = raw.as_bytes();
-    bytes.windows(3).any(|window| window[0] == b'%' && window[1] == b'0' && window[2] == b'0')
-        || bytes.contains(&0)
+    bytes.windows(3).any(|window| window[0] == b'%' && window[1] == b'0' && window[2] == b'0') || bytes.contains(&0)
 }
 
 impl Middleware for Hardening {
@@ -53,10 +46,7 @@ impl Middleware for Hardening {
         let secure = request.is_secure();
 
         if has_nul_in_url(&request) {
-            let mut response = Self::json(
-                StatusCode::BAD_REQUEST,
-                json!({ "statusCode": 400, "message": "Null characters are not allowed" }),
-            );
+            let mut response = Self::json(StatusCode::BAD_REQUEST, json!({ "statusCode": 400, "message": "Null characters are not allowed" }));
             Self::apply_headers(&mut response, &path, secure);
             return Ok(response);
         }
@@ -68,11 +58,7 @@ impl Middleware for Hardening {
             if !version.is_some_and(|version| SUPPORTED_API_VERSIONS.contains(&version)) {
                 let newest = SUPPORTED_API_VERSIONS.iter().copied().max().unwrap_or(0);
                 let app_is_older = raw.trim().parse::<f64>().is_ok_and(|version| version < newest as f64);
-                let supported = SUPPORTED_API_VERSIONS
-                    .iter()
-                    .map(u32::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ");
+                let supported = SUPPORTED_API_VERSIONS.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
                 let message = if app_is_older {
                     format!(
                         "This server needs a newer version of the app (the app speaks API version {raw}; the server speaks {supported}). Update the app to keep using it."
@@ -99,13 +85,8 @@ impl Middleware for Hardening {
         // JSON spells a NUL as \u0000; read the body once so the four-character escape can be refused before
         // any handler sees it.
         request.load_input().await?;
-        if request.content().is_some_and(|bytes| {
-            bytes.windows(6).any(|window| window == b"\\u0000") || bytes.contains(&0)
-        }) {
-            let mut response = Self::json(
-                StatusCode::BAD_REQUEST,
-                json!({ "statusCode": 400, "message": "Null characters are not allowed" }),
-            );
+        if request.content().is_some_and(|bytes| bytes.windows(6).any(|window| window == b"\\u0000") || bytes.contains(&0)) {
+            let mut response = Self::json(StatusCode::BAD_REQUEST, json!({ "statusCode": 400, "message": "Null characters are not allowed" }));
             Self::apply_headers(&mut response, &path, secure);
             return Ok(response);
         }

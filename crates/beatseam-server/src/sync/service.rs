@@ -1,19 +1,14 @@
 use std::collections::HashMap;
 
 use beatseam_api::encoding::{base64_url_decode, base64_url_encode};
-use beatseam_api::sync::{
-    PlaybackStateDto, SyncChangeDto, SyncChangesResponseDto, SyncSnapshotResponseDto, SyncTotalsDto, UserPlaylistDto,
-    UserSettingDto,
-};
+use beatseam_api::sync::{PlaybackStateDto, SyncChangeDto, SyncChangesResponseDto, SyncSnapshotResponseDto, SyncTotalsDto, UserPlaylistDto, UserSettingDto};
 use beatseam_api::{ListTracksQuery, RootDto};
 use beatseam_core::library_store::LibraryStore as _;
 use laravel::db;
 use serde_json::Value;
 
 use crate::api_error::ApiFailure;
-use crate::library::service::{
-    LibraryState, get_playlists_by_ids, get_tracks_by_file_ids, list_roots, list_tracks, playlists_after,
-};
+use crate::library::service::{LibraryState, get_playlists_by_ids, get_tracks_by_file_ids, list_roots, list_tracks, playlists_after};
 
 const PROVIDER_COUNT: usize = 5;
 const FLOOR_SETTING: &str = "sync.floor";
@@ -27,115 +22,55 @@ fn store_err(error: beatseam_core::library_store::StoreError) -> laravel::Error 
 }
 
 async fn head() -> laravel::Result<i64> {
-    let head: i64 = db::query!("SELECT COALESCE(MAX(rev), 0) AS head FROM changes")
-        .scalar::<i64>()
-        .await?
-        .unwrap_or(0);
+    let head: i64 = db::query!("SELECT COALESCE(MAX(rev), 0) AS head FROM changes").scalar::<i64>().await?.unwrap_or(0);
     Ok(head)
 }
 
 async fn floor(state: &LibraryState) -> laravel::Result<i64> {
-    let raw = state
-        .store
-        .get_setting(FLOOR_SETTING)
-        .await
-        .map_err(store_err)?;
+    let raw = state.store.get_setting(FLOOR_SETTING).await.map_err(store_err)?;
     Ok(raw.and_then(|value| value.parse::<i64>().ok()).unwrap_or(0))
 }
 
 fn tombstone(entity: &str, key: &str) -> Option<SyncChangeDto> {
     Some(match entity {
-        "track" => SyncChangeDto::Track {
-            id: beatseam_api::encode_track_key(key),
-            track: None,
-        },
-        "playlist" => SyncChangeDto::Playlist {
-            id: beatseam_api::encode_track_key(key),
-            playlist: None,
-        },
-        "userPlaylist" => SyncChangeDto::UserPlaylist {
-            id: key.to_owned(),
-            user_playlist: None,
-        },
-        "playbackState" => SyncChangeDto::PlaybackState {
-            id: key.to_owned(),
-            playback_state: None,
-        },
-        "setting" => SyncChangeDto::Setting {
-            id: key.to_owned(),
-            setting: None,
-        },
+        "track" => SyncChangeDto::Track { id: beatseam_api::encode_track_key(key), track: None },
+        "playlist" => SyncChangeDto::Playlist { id: beatseam_api::encode_track_key(key), playlist: None },
+        "userPlaylist" => SyncChangeDto::UserPlaylist { id: key.to_owned(), user_playlist: None },
+        "playbackState" => SyncChangeDto::PlaybackState { id: key.to_owned(), playback_state: None },
+        "setting" => SyncChangeDto::Setting { id: key.to_owned(), setting: None },
         _ => return None,
     })
 }
 
-async fn load_entities(
-    entity: &str,
-    keys: Vec<String>,
-    user_id: &str,
-    state: &LibraryState,
-) -> laravel::Result<HashMap<String, SyncChangeDto>> {
+async fn load_entities(entity: &str, keys: Vec<String>, user_id: &str, state: &LibraryState) -> laravel::Result<HashMap<String, SyncChangeDto>> {
     let mut loaded = HashMap::new();
     match entity {
         "track" => {
             for (key, track) in get_tracks_by_file_ids(state, keys).await? {
-                loaded.insert(
-                    key,
-                    SyncChangeDto::Track {
-                        id: track.id.clone(),
-                        track: Some(track),
-                    },
-                );
+                loaded.insert(key, SyncChangeDto::Track { id: track.id.clone(), track: Some(track) });
             }
         }
         "playlist" => {
             for (key, playlist) in get_playlists_by_ids(state, keys).await? {
-                loaded.insert(
-                    key,
-                    SyncChangeDto::Playlist {
-                        id: playlist.id.clone(),
-                        playlist: Some(playlist),
-                    },
-                );
+                loaded.insert(key, SyncChangeDto::Playlist { id: playlist.id.clone(), playlist: Some(playlist) });
             }
         }
         "userPlaylist" => {
-            let playlists: HashMap<String, UserPlaylistDto> =
-                crate::userdata::service::get_playlists(user_id, &keys).await?;
+            let playlists: HashMap<String, UserPlaylistDto> = crate::userdata::service::get_playlists(user_id, &keys).await?;
             for (key, playlist) in playlists {
-                loaded.insert(
-                    key.clone(),
-                    SyncChangeDto::UserPlaylist {
-                        id: key,
-                        user_playlist: Some(playlist),
-                    },
-                );
+                loaded.insert(key.clone(), SyncChangeDto::UserPlaylist { id: key, user_playlist: Some(playlist) });
             }
         }
         "playbackState" => {
-            let states: HashMap<String, PlaybackStateDto> =
-                crate::userdata::service::get_playback_states(user_id, &keys).await?;
+            let states: HashMap<String, PlaybackStateDto> = crate::userdata::service::get_playback_states(user_id, &keys).await?;
             for (key, state_dto) in states {
-                loaded.insert(
-                    key.clone(),
-                    SyncChangeDto::PlaybackState {
-                        id: key,
-                        playback_state: Some(state_dto),
-                    },
-                );
+                loaded.insert(key.clone(), SyncChangeDto::PlaybackState { id: key, playback_state: Some(state_dto) });
             }
         }
         "setting" => {
-            let settings: HashMap<String, UserSettingDto> =
-                crate::userdata::service::get_settings(user_id, &keys).await?;
+            let settings: HashMap<String, UserSettingDto> = crate::userdata::service::get_settings(user_id, &keys).await?;
             for (key, setting) in settings {
-                loaded.insert(
-                    key.clone(),
-                    SyncChangeDto::Setting {
-                        id: key,
-                        setting: Some(setting),
-                    },
-                );
+                loaded.insert(key.clone(), SyncChangeDto::Setting { id: key, setting: Some(setting) });
             }
         }
         _ => return Err(internal(format!("No sync provider for entity \"{entity}\""))),
@@ -143,20 +78,11 @@ async fn load_entities(
     Ok(loaded)
 }
 
-pub async fn changes_since(
-    state: &LibraryState,
-    since: i64,
-    limit: u32,
-    user_id: &str,
-) -> laravel::Result<SyncChangesResponseDto> {
+pub async fn changes_since(state: &LibraryState, since: i64, limit: u32, user_id: &str) -> laravel::Result<SyncChangesResponseDto> {
     let head = head().await?;
     let floor = floor(state).await?;
     if since < floor || since > head {
-        return Err(ApiFailure::gone_code(
-            "resync_required",
-            "Your sync position is too old to continue from; fetch a snapshot",
-        )
-        .into());
+        return Err(ApiFailure::gone_code("resync_required", "Your sync position is too old to continue from; fetch a snapshot").into());
     }
     let limit_i64 = i64::from(limit);
     let fetch = limit_i64 + 1;
@@ -181,10 +107,7 @@ pub async fn changes_since(
 
     let mut by_entity: HashMap<String, Vec<String>> = HashMap::new();
     for row in &page {
-        by_entity
-            .entry(row.entity.clone())
-            .or_default()
-            .push(row.key.clone());
+        by_entity.entry(row.entity.clone()).or_default().push(row.key.clone());
     }
     let mut loaded: HashMap<String, HashMap<String, SyncChangeDto>> = HashMap::new();
     for (entity, keys) in by_entity {
@@ -201,29 +124,16 @@ pub async fn changes_since(
             .ok_or_else(|| internal(format!("No sync provider for entity \"{}\"", row.entity)))?;
         changes.push(change);
     }
-    let cursor = if has_more {
-        page.last().map(|row| row.rev).unwrap_or(head)
-    } else {
-        head
-    };
+    let cursor = if has_more { page.last().map(|row| row.rev).unwrap_or(head) } else { head };
     let roots = list_roots(state).await?;
-    let tracks: i64 = db::query!("SELECT COUNT(*) AS count FROM tracks")
-        .scalar::<i64>()
-        .await?
-        .unwrap_or(0);
-    let playlists: i64 = db::query!("SELECT COUNT(*) AS count FROM playlists")
-        .scalar::<i64>()
-        .await?
-        .unwrap_or(0);
+    let tracks: i64 = db::query!("SELECT COUNT(*) AS count FROM tracks").scalar::<i64>().await?.unwrap_or(0);
+    let playlists: i64 = db::query!("SELECT COUNT(*) AS count FROM playlists").scalar::<i64>().await?.unwrap_or(0);
     Ok(SyncChangesResponseDto {
         changes,
         cursor: cursor.to_string(),
         has_more,
         roots,
-        totals: SyncTotalsDto {
-            tracks: tracks.max(0) as u64,
-            playlists: playlists.max(0) as u64,
-        },
+        totals: SyncTotalsDto { tracks: tracks.max(0) as u64, playlists: playlists.max(0) as u64 },
     })
 }
 
@@ -233,12 +143,7 @@ fn encode_token(provider_index: usize, after_key: &Option<String>) -> String {
 }
 
 fn decode_token(token: &str) -> Result<(usize, Option<String>), ApiFailure> {
-    let invalid = || {
-        ApiFailure::gone_code(
-            "resync_required",
-            "That snapshot position is not valid; start the snapshot again",
-        )
-    };
+    let invalid = || ApiFailure::gone_code("resync_required", "That snapshot position is not valid; start the snapshot again");
     let bytes = base64_url_decode(token).map_err(|_| invalid())?;
     let text = String::from_utf8(bytes).map_err(|_| invalid())?;
     let value: Value = serde_json::from_str(&text).map_err(|_| invalid())?;
@@ -269,23 +174,11 @@ async fn provider_page(
 ) -> laravel::Result<Vec<(String, SyncChangeDto)>> {
     match index {
         0 => {
-            let page = list_tracks(
-                state,
-                ListTracksQuery {
-                    root_id: None,
-                    q: None,
-                    cursor: after_key,
-                    limit: Some(limit),
-                },
-            )
-            .await?;
+            let page = list_tracks(state, ListTracksQuery { root_id: None, q: None, cursor: after_key, limit: Some(limit) }).await?;
             let mut rows = Vec::with_capacity(page.items.len());
             for track in page.items {
                 let key = beatseam_api::decode_track_key(&track.id).map_err(|_| internal("invalid track key"))?;
-                let change = SyncChangeDto::Track {
-                    id: track.id.clone(),
-                    track: Some(track),
-                };
+                let change = SyncChangeDto::Track { id: track.id.clone(), track: Some(track) };
                 rows.push((key, change));
             }
             Ok(rows)
@@ -295,10 +188,7 @@ async fn provider_page(
             Ok(rows
                 .into_iter()
                 .map(|(key, playlist)| {
-                    let change = SyncChangeDto::Playlist {
-                        id: playlist.id.clone(),
-                        playlist: Some(playlist),
-                    };
+                    let change = SyncChangeDto::Playlist { id: playlist.id.clone(), playlist: Some(playlist) };
                     (key, change)
                 })
                 .collect())
@@ -309,10 +199,7 @@ async fn provider_page(
                 .into_iter()
                 .map(|playlist| {
                     let key = playlist.id.clone();
-                    let change = SyncChangeDto::UserPlaylist {
-                        id: playlist.id.clone(),
-                        user_playlist: Some(playlist),
-                    };
+                    let change = SyncChangeDto::UserPlaylist { id: playlist.id.clone(), user_playlist: Some(playlist) };
                     (key, change)
                 })
                 .collect())
@@ -323,10 +210,7 @@ async fn provider_page(
                 .into_iter()
                 .map(|state_dto| {
                     let key = state_dto.device_id.clone();
-                    let change = SyncChangeDto::PlaybackState {
-                        id: state_dto.device_id.clone(),
-                        playback_state: Some(state_dto),
-                    };
+                    let change = SyncChangeDto::PlaybackState { id: state_dto.device_id.clone(), playback_state: Some(state_dto) };
                     (key, change)
                 })
                 .collect())
@@ -337,10 +221,7 @@ async fn provider_page(
                 .into_iter()
                 .map(|setting| {
                     let key = setting.key.clone();
-                    let change = SyncChangeDto::Setting {
-                        id: setting.key.clone(),
-                        setting: Some(setting),
-                    };
+                    let change = SyncChangeDto::Setting { id: setting.key.clone(), setting: Some(setting) };
                     (key, change)
                 })
                 .collect())
@@ -348,12 +229,7 @@ async fn provider_page(
     }
 }
 
-pub async fn snapshot(
-    state: &LibraryState,
-    after: Option<String>,
-    limit: u32,
-    user_id: &str,
-) -> laravel::Result<SyncSnapshotResponseDto> {
+pub async fn snapshot(state: &LibraryState, after: Option<String>, limit: u32, user_id: &str) -> laravel::Result<SyncSnapshotResponseDto> {
     let cursor = head().await?.to_string();
     let (mut provider_index, mut after_key) = match after.as_deref() {
         Some(token) => decode_token(token)?,
@@ -375,37 +251,17 @@ pub async fn snapshot(
             after_key = None;
         }
     }
-    let next = if provider_index >= PROVIDER_COUNT {
-        None
-    } else {
-        Some(encode_token(provider_index, &after_key))
-    };
+    let next = if provider_index >= PROVIDER_COUNT { None } else { Some(encode_token(provider_index, &after_key)) };
     let roots: Vec<RootDto> = list_roots(state).await?;
-    Ok(SyncSnapshotResponseDto {
-        entities,
-        next,
-        cursor,
-        roots,
-    })
+    Ok(SyncSnapshotResponseDto { entities, next, cursor, roots })
 }
 
 pub async fn compact(state: &LibraryState) -> laravel::Result<u64> {
-    let max: i64 = db::query!(
-        "SELECT COALESCE(MAX(rev), 0) AS max FROM changes WHERE at < now() - interval '90 days'"
-    )
-    .scalar::<i64>()
-    .await?
-    .unwrap_or(0);
+    let max: i64 = db::query!("SELECT COALESCE(MAX(rev), 0) AS max FROM changes WHERE at < now() - interval '90 days'").scalar::<i64>().await?.unwrap_or(0);
     if max <= 0 {
         return Ok(0);
     }
-    state
-        .store
-        .put_setting(FLOOR_SETTING, &max.to_string())
-        .await
-        .map_err(store_err)?;
-    let removed = db::query!("DELETE FROM changes WHERE rev <= {max}")
-        .delete()
-        .await?;
+    state.store.put_setting(FLOOR_SETTING, &max.to_string()).await.map_err(store_err)?;
+    let removed = db::query!("DELETE FROM changes WHERE rev <= {max}").delete().await?;
     Ok(removed)
 }

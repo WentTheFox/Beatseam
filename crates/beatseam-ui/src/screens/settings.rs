@@ -79,61 +79,55 @@ pub(crate) fn render_settings<H: UiHost + 'static>(
     sections.push(section_block(model.accent_title, vec![div().flex().flex_row().flex_wrap().gap(px(8.0)).children(swatches).into_any_element()], palette));
 
     // Playback.
-    sections.push(
-        section_block(
-            model.playback_title,
-            vec![
-                toggle_row(weak, "toggle-normalization", &model.volume_normalization, palette),
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(10.0))
-                    .child(div().flex_1().child(model.crossfade_label))
-                    .child(div().flex_none().text_color(palette.text_alpha(0.65)).child(model.crossfade_value_label.clone()))
-                    .into_any_element(),
-                div().w_full().child(crossfade_slider.clone()).into_any_element(),
-                toggle_row(weak, "toggle-volume-button", &model.show_volume_button, palette),
-            ],
-            palette,
-        ),
-    );
+    sections.push(section_block(
+        model.playback_title,
+        vec![
+            toggle_row(weak, "toggle-normalization", &model.volume_normalization, palette),
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(10.0))
+                .child(div().flex_1().child(model.crossfade_label))
+                .child(div().flex_none().text_color(palette.text_alpha(0.65)).child(model.crossfade_value_label.clone()))
+                .into_any_element(),
+            div().w_full().child(crossfade_slider.clone()).into_any_element(),
+            toggle_row(weak, "toggle-volume-button", &model.show_volume_button, palette),
+        ],
+        palette,
+    ));
 
     // Volume.
-    sections.push(
-        section_block(
-            model.volume_title,
-            vec![
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(10.0))
-                    .child(div().flex_1().child(model.volume_label))
-                    .child(div().flex_none().text_color(palette.text_alpha(0.65)).child(model.volume_value_label.clone()))
-                    .into_any_element(),
-                div().w_full().child(volume_slider.clone()).into_any_element(),
-            ],
-            palette,
-        ),
-    );
+    sections.push(section_block(
+        model.volume_title,
+        vec![
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(10.0))
+                .child(div().flex_1().child(model.volume_label))
+                .child(div().flex_none().text_color(palette.text_alpha(0.65)).child(model.volume_value_label.clone()))
+                .into_any_element(),
+            div().w_full().child(volume_slider.clone()).into_any_element(),
+        ],
+        palette,
+    ));
 
     // Lyrics.
     sections.push(section_block(model.lyrics_title, vec![toggle_row(weak, "toggle-lyrics", &model.lyrics_enabled, palette)], palette));
 
     // Connections.
-    sections.push(
-        section_block(
-            model.connections_title,
-            vec![
-                nav_row(weak, "settings-external", model.external_connections.label, None, model.external_connections.action.clone(), palette, ""),
-                toggle_row(weak, "toggle-discord", &model.discord_rich_presence, palette),
-            ],
-            palette,
-        ),
-    );
+    sections.push(section_block(
+        model.connections_title,
+        vec![
+            nav_row(weak, "settings-external", model.external_connections.label, None, model.external_connections.action.clone(), palette, ""),
+            toggle_row(weak, "toggle-discord", &model.discord_rich_presence, palette),
+        ],
+        palette,
+    ));
 
     // About.
     let mut about_rows: Vec<AnyElement> = Vec::new();
@@ -155,16 +149,11 @@ pub(crate) fn render_settings<H: UiHost + 'static>(
                 .cursor_pointer()
                 .on_click(click_action(weak, beatseam_viewmodel::Action::OpenUrl { url: link.url.clone() }))
                 .child(div().child(link.label))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(6.0))
-                        .text_color(palette.text_alpha(0.65))
-                        .child(link.value)
-                        .child(icon_element(Icon::ExternalLink, palette.text_alpha(0.65), 16.0)),
-                )
+                .child(div().flex().flex_row().items_center().gap(px(6.0)).text_color(palette.text_alpha(0.65)).child(link.value).child(icon_element(
+                    Icon::ExternalLink,
+                    palette.text_alpha(0.65),
+                    16.0,
+                )))
                 .into_any_element(),
         );
     }
@@ -200,12 +189,7 @@ pub(crate) fn render_settings<H: UiHost + 'static>(
                 .border_1()
                 .border_color(palette.error.alpha(0.5))
                 .bg(palette.error.alpha(0.08))
-                .child(
-                    div()
-                        
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(confirm.title),
-                )
+                .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(confirm.title))
                 .child(body_text(confirm.message, palette.text_alpha(0.8)))
                 .child(
                     div()
@@ -213,7 +197,16 @@ pub(crate) fn render_settings<H: UiHost + 'static>(
                         .flex_row()
                         .gap(px(8.0))
                         .justify_end()
-                        .child(button(weak, "reset-cancel", &confirm.cancel.label, None, Some(confirm.cancel.action.clone()), confirm.cancel.enabled, palette, false))
+                        .child(button(
+                            weak,
+                            "reset-cancel",
+                            &confirm.cancel.label,
+                            None,
+                            Some(confirm.cancel.action.clone()),
+                            confirm.cancel.enabled,
+                            palette,
+                            false,
+                        ))
                         .child(button(
                             weak,
                             "reset-confirm",
@@ -247,12 +240,7 @@ fn toggled(on: bool) -> Toggled {
     if on { Toggled::True } else { Toggled::False }
 }
 
-fn toggle_row<H: UiHost + 'static>(
-    weak: &WeakEntity<BeatseamAppView<H>>,
-    id: &str,
-    toggle: &SettingsToggle,
-    palette: &Palette,
-) -> AnyElement {
+fn toggle_row<H: UiHost + 'static>(weak: &WeakEntity<BeatseamAppView<H>>, id: &str, toggle: &SettingsToggle, palette: &Palette) -> AnyElement {
     let action = toggle.action.clone();
     div()
         .id(id.to_owned())
@@ -316,14 +304,11 @@ fn nav_row<H: UiHost + 'static>(
         .on_click(click_action(weak, action))
         .child(div().child(label.to_owned()))
         .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(6.0))
-                .text_color(palette.text_alpha(0.65))
-                .when_some(value, |d, v| d.child(v))
-                .child(icon_element(Icon::ChevronDown, palette.text_alpha(0.65), 16.0)),
+            div().flex().flex_row().items_center().gap(px(6.0)).text_color(palette.text_alpha(0.65)).when_some(value, |d, v| d.child(v)).child(icon_element(
+                Icon::ChevronDown,
+                palette.text_alpha(0.65),
+                16.0,
+            )),
         )
         .into_any_element()
 }

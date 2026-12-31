@@ -3,7 +3,6 @@
 use beatseam_viewmodel::Icon;
 pub use beatseam_viewmodel::icon_path as path;
 
-
 /// Renders an icon to a small self-contained SVG document in the given colour (a `#rrggbb` string).
 pub fn svg_bytes(icon: Icon, color: &str, size_px: f32) -> Vec<u8> {
     format!(

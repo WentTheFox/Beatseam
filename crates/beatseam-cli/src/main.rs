@@ -5,11 +5,7 @@
 //! beatseam play   <folder> [--playlist N|name] [--crossfade S] [--volume V] [--shuffle] [--secs S]
 //! beatseam render <folder> --out out.wav [--playlist N|name] [--crossfade S] [--secs S]
 //! ```
-#![allow(
-    clippy::type_complexity,
-    clippy::arc_with_non_send_sync,
-    clippy::too_many_arguments
-)] // see beatseam-core's lib.rs
+#![allow(clippy::type_complexity, clippy::arc_with_non_send_sync, clippy::too_many_arguments)] // see beatseam-core's lib.rs
 
 mod runtime;
 
@@ -24,9 +20,7 @@ use beatseam_core::file_access::{FileRef, RootKind};
 use beatseam_core::http::block_on;
 use beatseam_core::library_scan::{ScanProgress, ScanResult, scan_root};
 use beatseam_core::library_store::TrackRecord;
-use beatseam_core::playback::{
-    PlaylistOptions, PlaylistPlayer, PlaylistPlayerOptions, ResolveTrack, TrackPlayerStatus,
-};
+use beatseam_core::playback::{PlaylistOptions, PlaylistPlayer, PlaylistPlayerOptions, ResolveTrack, TrackPlayerStatus};
 use beatseam_core::tasks::Runtime;
 use beatseam_native::{SqliteLibraryStore, StdFileAccess};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -53,22 +47,10 @@ fn parse() -> Result<Options, String> {
     let mut it = std::env::args().skip(1);
     let command = it.next().ok_or(USAGE)?;
     let folder = PathBuf::from(it.next().ok_or(USAGE)?);
-    let mut o = Options {
-        command,
-        folder,
-        playlist: None,
-        crossfade: 5.0,
-        volume: 0.3,
-        shuffle: false,
-        out: None,
-        secs: None,
-    };
+    let mut o = Options { command, folder, playlist: None, crossfade: 5.0, volume: 0.3, shuffle: false, out: None, secs: None };
     while let Some(arg) = it.next() {
         let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
-        let number = |name: &str, v: String| {
-            v.parse::<f64>()
-                .map_err(|_| format!("{name} needs a number"))
-        };
+        let number = |name: &str, v: String| v.parse::<f64>().map_err(|_| format!("{name} needs a number"));
         match arg.as_str() {
             "--playlist" => o.playlist = Some(value("--playlist")?),
             "--crossfade" => o.crossfade = number("--crossfade", value("--crossfade")?)?,
@@ -96,59 +78,28 @@ fn run() -> Result<(), String> {
     }
     let options = parse()?;
     let files = Arc::new(StdFileAccess::new());
-    let root = files
-        .add_root(&options.folder, None, RootKind::Library)
-        .map_err(|e| e.to_string())?;
+    let root = files.add_root(&options.folder, None, RootKind::Library).map_err(|e| e.to_string())?;
     let store = SqliteLibraryStore::in_memory().map_err(|e| e.to_string())?;
     let mut last_report = Instant::now();
     let mut progress = |p: ScanProgress| {
         if last_report.elapsed() > Duration::from_millis(250) {
             last_report = Instant::now();
-            eprint!(
-                "\rscanning: {:?} {} folders, {} files   ",
-                p.phase, p.folders_listed, p.files_found
-            );
+            eprint!("\rscanning: {:?} {} folders, {} files   ", p.phase, p.folders_listed, p.files_found);
         }
     };
-    let scan = block_on(scan_root(
-        &*files,
-        &store,
-        &root.id,
-        None,
-        Some(&mut progress),
-    ))
-    .map_err(|e| e.to_string())?;
+    let scan = block_on(scan_root(&*files, &store, &root.id, None, Some(&mut progress))).map_err(|e| e.to_string())?;
     eprint!("\r{:60}\r", "");
 
     match options.command.as_str() {
         "scan" => {
-            println!(
-                "{} playlists, {} tracks, {} unresolved entries",
-                scan.playlists.len(),
-                scan.tracks.len(),
-                scan.unresolved_entries.len()
-            );
+            println!("{} playlists, {} tracks, {} unresolved entries", scan.playlists.len(), scan.tracks.len(), scan.unresolved_entries.len());
             for (i, playlist) in scan.playlists.iter().enumerate() {
-                println!(
-                    "  [{i}] {} ({} tracks)",
-                    playlist.name,
-                    playlist.track_file_ids.len()
-                );
+                println!("  [{i}] {} ({} tracks)", playlist.name, playlist.track_file_ids.len());
             }
             Ok(())
         }
-        "play" => play(
-            files,
-            &scan,
-            pick_playlist(&scan, options.playlist.as_deref())?,
-            &options,
-        ),
-        "render" => render(
-            files,
-            &scan,
-            pick_playlist(&scan, options.playlist.as_deref())?,
-            &options,
-        ),
+        "play" => play(files, &scan, pick_playlist(&scan, options.playlist.as_deref())?, &options),
+        "render" => render(files, &scan, pick_playlist(&scan, options.playlist.as_deref())?, &options),
         other => Err(format!("unknown command {other}\n{USAGE}")),
     }
 }
@@ -157,23 +108,10 @@ fn run() -> Result<(), String> {
 fn pick_playlist(scan: &ScanResult, choice: Option<&str>) -> Result<Vec<String>, String> {
     let playlist = match choice {
         None => scan.playlists.first(),
-        Some(c) => c
-            .parse::<usize>()
-            .ok()
-            .and_then(|i| scan.playlists.get(i))
-            .or_else(|| {
-                scan.playlists
-                    .iter()
-                    .find(|p| p.name.eq_ignore_ascii_case(c))
-            }),
+        Some(c) => c.parse::<usize>().ok().and_then(|i| scan.playlists.get(i)).or_else(|| scan.playlists.iter().find(|p| p.name.eq_ignore_ascii_case(c))),
     }
     .ok_or("no such playlist (run `beatseam scan <folder>` to list them)")?;
-    let ids: Vec<String> = playlist
-        .track_file_ids
-        .iter()
-        .filter(|id| scan.tracks.iter().any(|t| &t.file_id == *id && !t.missing))
-        .cloned()
-        .collect();
+    let ids: Vec<String> = playlist.track_file_ids.iter().filter(|id| scan.tracks.iter().any(|t| &t.file_id == *id && !t.missing)).cloned().collect();
     if ids.is_empty() {
         return Err(format!("playlist {} has no playable tracks", playlist.name));
     }
@@ -182,12 +120,7 @@ fn pick_playlist(scan: &ScanResult, choice: Option<&str>) -> Result<Vec<String>,
 }
 
 fn file_ref(track: &TrackRecord) -> FileRef {
-    let name = track
-        .relative_path
-        .rsplit('/')
-        .next()
-        .unwrap_or(&track.relative_path)
-        .to_owned();
+    let name = track.relative_path.rsplit('/').next().unwrap_or(&track.relative_path).to_owned();
     FileRef {
         id: track.file_id.clone(),
         name,
@@ -204,31 +137,15 @@ struct Session {
     names: HashMap<String, String>,
 }
 
-fn session(
-    files: Arc<StdFileAccess>,
-    scan: &ScanResult,
-    ids: Vec<String>,
-    options: &Options,
-    rate: u32,
-) -> Session {
-    let by_id: HashMap<String, FileRef> = scan
-        .tracks
-        .iter()
-        .map(|t| (t.file_id.clone(), file_ref(t)))
-        .collect();
-    let names = by_id
-        .iter()
-        .map(|(id, f)| (id.clone(), f.relative_path.clone()))
-        .collect();
+fn session(files: Arc<StdFileAccess>, scan: &ScanResult, ids: Vec<String>, options: &Options, rate: u32) -> Session {
+    let by_id: HashMap<String, FileRef> = scan.tracks.iter().map(|t| (t.file_id.clone(), file_ref(t))).collect();
+    let names = by_id.iter().map(|(id, f)| (id.clone(), f.relative_path.clone())).collect();
     let engine = Rc::new(MixerEngine::new(files, rate));
     let runtime = CliRuntime::new();
     let resolve: ResolveTrack = {
         let by_id = Rc::new(by_id);
         Rc::new(move |id: &str| {
-            let found = by_id
-                .get(id)
-                .cloned()
-                .ok_or_else(|| format!("unknown track {id}"));
+            let found = by_id.get(id).cloned().ok_or_else(|| format!("unknown track {id}"));
             Box::pin(async move { found })
         })
     };
@@ -238,12 +155,7 @@ fn session(
         resolve,
         PlaylistPlayerOptions {
             crossfade_seconds: Some(options.crossfade),
-            on_error: Some(Rc::new(|message, id| {
-                eprintln!(
-                    "\nplayback error{}: {message}",
-                    id.map(|i| format!(" ({i})")).unwrap_or_default()
-                )
-            })),
+            on_error: Some(Rc::new(|message, id| eprintln!("\nplayback error{}: {message}", id.map(|i| format!(" ({i})")).unwrap_or_default()))),
             ..Default::default()
         },
     );
@@ -252,17 +164,10 @@ fn session(
         player.set_shuffle(true);
     }
     let p = player.clone();
-    runtime.spawn(Box::pin(async move {
-        p.set_playlist(ids, None, PlaylistOptions::default()).await
-    }));
+    runtime.spawn(Box::pin(async move { p.set_playlist(ids, None, PlaylistOptions::default()).await }));
     runtime.run_until_stalled();
     player.play();
-    Session {
-        runtime,
-        engine,
-        player,
-        names,
-    }
+    Session { runtime, engine, player, names }
 }
 
 /// One turn of the app loop: end-of-track callbacks, the preload scheduler, and anything the futures were waiting on.
@@ -275,69 +180,32 @@ fn tick(s: &Session, now_ms: u64) {
 
 fn status_line(s: &Session) -> String {
     let state = s.player.get_state();
-    let name = state
-        .current_file_id
-        .as_deref()
-        .and_then(|id| s.names.get(id))
-        .map(String::as_str)
-        .unwrap_or("-");
-    let fading = if state.track.pending_incoming.is_some() {
-        "  [crossfading]"
-    } else {
-        ""
-    };
-    format!(
-        "{}/{}  {:>6.1}/{:.1}s  {name}{fading}",
-        state.position + 1,
-        state.total_tracks,
-        state.track.position_seconds,
-        state.track.duration_seconds
-    )
+    let name = state.current_file_id.as_deref().and_then(|id| s.names.get(id)).map(String::as_str).unwrap_or("-");
+    let fading = if state.track.pending_incoming.is_some() { "  [crossfading]" } else { "" };
+    format!("{}/{}  {:>6.1}/{:.1}s  {name}{fading}", state.position + 1, state.total_tracks, state.track.position_seconds, state.track.duration_seconds)
 }
 
 /// The last track has ended on its own (nothing is loading, fading or left to advance to).
 fn finished(s: &Session) -> bool {
     let state = s.player.get_state();
-    state.track.status == TrackPlayerStatus::Stopped
-        && state.track.pending_incoming.is_none()
-        && state.position >= state.total_tracks as i64 - 1
+    state.track.status == TrackPlayerStatus::Stopped && state.track.pending_incoming.is_none() && state.position >= state.total_tracks as i64 - 1
 }
 
-fn play(
-    files: Arc<StdFileAccess>,
-    scan: &ScanResult,
-    ids: Vec<String>,
-    options: &Options,
-) -> Result<(), String> {
-    let device = cpal::default_host()
-        .default_output_device()
-        .ok_or("no output device")?;
+fn play(files: Arc<StdFileAccess>, scan: &ScanResult, ids: Vec<String>, options: &Options) -> Result<(), String> {
+    let device = cpal::default_host().default_output_device().ok_or("no output device")?;
     let config = device.default_output_config().map_err(|e| e.to_string())?;
     if config.sample_format() != cpal::SampleFormat::F32 {
-        return Err(format!(
-            "only f32 output is handled, the device gives {:?}",
-            config.sample_format()
-        ));
+        return Err(format!("only f32 output is handled, the device gives {:?}", config.sample_format()));
     }
     let (rate, channels) = (config.sample_rate(), config.channels() as usize);
-    println!(
-        "output: {} | {rate} Hz, {channels} ch",
-        device
-            .description()
-            .map(|d| d.name().to_string())
-            .unwrap_or_default()
-    );
+    println!("output: {} | {rate} Hz, {channels} ch", device.description().map(|d| d.name().to_string()).unwrap_or_default());
 
     let s = session(files, scan, ids, options, rate);
     let core = s.engine.core();
     let stream = device
         .build_output_stream(
             config.into(),
-            move |data: &mut [f32], _| {
-                core.lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .render(data, channels)
-            },
+            move |data: &mut [f32], _| core.lock().unwrap_or_else(std::sync::PoisonError::into_inner).render(data, channels),
             |e| eprintln!("stream error: {e}"),
             None,
         )
@@ -352,11 +220,7 @@ fn play(
             last_status = Some(Instant::now());
             eprint!("\r{:100}\r{}", "", status_line(&s));
         }
-        if finished(&s)
-            || options
-                .secs
-                .is_some_and(|limit| started.elapsed().as_secs_f64() >= limit)
-        {
+        if finished(&s) || options.secs.is_some_and(|limit| started.elapsed().as_secs_f64() >= limit) {
             break;
         }
         std::thread::sleep(Duration::from_millis(25));
@@ -366,25 +230,12 @@ fn play(
     Ok(())
 }
 
-fn render(
-    files: Arc<StdFileAccess>,
-    scan: &ScanResult,
-    ids: Vec<String>,
-    options: &Options,
-) -> Result<(), String> {
+fn render(files: Arc<StdFileAccess>, scan: &ScanResult, ids: Vec<String>, options: &Options) -> Result<(), String> {
     const RATE: u32 = 48_000;
-    let out_path = options
-        .out
-        .as_deref()
-        .ok_or("render needs --out file.wav")?;
+    let out_path = options.out.as_deref().ok_or("render needs --out file.wav")?;
     let s = session(files, scan, ids, options, RATE);
     let limit_frames = options.secs.map(|secs| (secs * RATE as f64) as u64);
-    let spec = hound::WavSpec {
-        channels: 2,
-        sample_rate: RATE,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
+    let spec = hound::WavSpec { channels: 2, sample_rate: RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
     let mut writer = hound::WavWriter::create(out_path, spec).map_err(|e| e.to_string())?;
     let chunk_frames = (RATE / 10) as usize;
     let mut chunk = vec![0.0f32; chunk_frames * 2];
@@ -395,19 +246,13 @@ fn render(
         frames += chunk_frames as u64;
         for sample in &chunk {
             peak = peak.max(sample.abs());
-            writer
-                .write_sample((sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
-                .map_err(|e| e.to_string())?;
+            writer.write_sample((sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).map_err(|e| e.to_string())?;
         }
         tick(&s, frames * 1000 / u64::from(RATE));
         let current = s.player.get_state().current_file_id;
         if current != last_current {
             changes += 1;
-            println!(
-                "{:7.1}s  {}",
-                frames as f64 / f64::from(RATE),
-                status_line(&s)
-            );
+            println!("{:7.1}s  {}", frames as f64 / f64::from(RATE), status_line(&s));
             last_current = current;
         }
         if finished(&s) || limit_frames.is_some_and(|limit| frames >= limit) {
@@ -418,11 +263,7 @@ fn render(
         }
     }
     writer.finalize().map_err(|e| e.to_string())?;
-    println!(
-        "wrote {} ({:.1}s, peak {peak:.3}, {changes} track changes)",
-        out_path.display(),
-        frames as f64 / f64::from(RATE)
-    );
+    println!("wrote {} ({:.1}s, peak {peak:.3}, {changes} track changes)", out_path.display(), frames as f64 / f64::from(RATE));
     Ok(())
 }
 

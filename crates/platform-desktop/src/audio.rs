@@ -24,9 +24,7 @@ impl CpalOutput {
     /// Opens the default output device and starts rendering `core` into it. Only f32 devices are handled (the
     /// desktop default on Windows/macOS/Linux); anything else is reported as an error and the app runs silent.
     pub fn start(core: Arc<Mutex<MixerCore>>) -> Result<Self, String> {
-        let device = cpal::default_host()
-            .default_output_device()
-            .ok_or("no output device")?;
+        let device = cpal::default_host().default_output_device().ok_or("no output device")?;
         let config = device.default_output_config().map_err(|e| e.to_string())?;
         if config.sample_format() != cpal::SampleFormat::F32 {
             return Err(format!("only f32 output is handled, the device gives {:?}", config.sample_format()));
@@ -35,11 +33,7 @@ impl CpalOutput {
         let stream = device
             .build_output_stream(
                 config.into(),
-                move |data: &mut [f32], _| {
-                    core.lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .render(data, channels)
-                },
+                move |data: &mut [f32], _| core.lock().unwrap_or_else(std::sync::PoisonError::into_inner).render(data, channels),
                 |e| eprintln!("audio stream error: {e}"),
                 None,
             )

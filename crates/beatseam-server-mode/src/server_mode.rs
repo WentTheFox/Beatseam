@@ -4,10 +4,12 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 
 use beatseam_api::auth::RoleDto;
+use beatseam_api::client::{DeviceSignInProgress, DeviceSignInResult};
 use beatseam_api::mutations::MutationDto;
 use beatseam_api::sync::SyncChangeDto;
-use beatseam_api::client::{DeviceSignInProgress, DeviceSignInResult};
-use beatseam_api::{ApiClient, ApiClientError, ApiClientOptions, LyricsDto, LyricsSaveLineDto, RootDto, RootKind as DtoRootKind, decode_track_key, encode_track_key};
+use beatseam_api::{
+    ApiClient, ApiClientError, ApiClientOptions, LyricsDto, LyricsSaveLineDto, RootDto, RootKind as DtoRootKind, decode_track_key, encode_track_key,
+};
 use beatseam_core::file_access::{FileAccessError, FileRef, GrantedRoot, LyricsAnswer, RootKind};
 use beatseam_core::http::HttpTransport;
 use beatseam_core::library_store::{LibraryStore, PlaybackState, StoreError};
@@ -266,7 +268,10 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
 }
 
 fn encode_roots(roots: &[GrantedRoot]) -> String {
-    serde_json::Value::Array(roots.iter().map(|r| serde_json::json!({"id": r.id, "displayName": r.display_name, "kind": "library", "removable": r.removable})).collect()).to_string()
+    serde_json::Value::Array(
+        roots.iter().map(|r| serde_json::json!({"id": r.id, "displayName": r.display_name, "kind": "library", "removable": r.removable})).collect(),
+    )
+    .to_string()
 }
 
 fn decode_roots(raw: &str) -> Vec<GrantedRoot> {
@@ -316,7 +321,9 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
         let api: Arc<Mutex<Option<Arc<ApiClient<T>>>>> = Arc::new(Mutex::new(None));
         let new_id: Arc<dyn Fn() -> String> = Arc::from(new_id);
         let (reader, spawner, queue_ids) = (api.clone(), runtime.clone(), new_id.clone());
-        let mutations = MutationQueue::open(store.clone(), move || reader.lock().unwrap().clone(), move || queue_ids(), Box::new(move |future| spawner.spawn(future))).await?;
+        let mutations =
+            MutationQueue::open(store.clone(), move || reader.lock().unwrap().clone(), move || queue_ids(), Box::new(move |future| spawner.spawn(future)))
+                .await?;
         let inner = Inner {
             config: None,
             device_id: String::new(),
@@ -325,12 +332,34 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
             push_epoch: 0,
             push_timer_armed: false,
             cached_roots: Vec::new(),
-            status: ServerStatus { active: false, url: String::new(), user_name: None, is_admin: None, last_synced_at_ms: None, syncing: false, offline: false, error: None },
+            status: ServerStatus {
+                active: false,
+                url: String::new(),
+                user_name: None,
+                is_admin: None,
+                last_synced_at_ms: None,
+                syncing: false,
+                offline: false,
+                error: None,
+            },
             current: None,
             listeners: Vec::new(),
             next_listener: 0,
         };
-        let mode = Self { shared: Arc::new(Shared { store, transport, runtime, secret_store, device_name, same_origin, token: Arc::new(Mutex::new(None)), api, mutations, inner: Mutex::new(inner) }) };
+        let mode = Self {
+            shared: Arc::new(Shared {
+                store,
+                transport,
+                runtime,
+                secret_store,
+                device_name,
+                same_origin,
+                token: Arc::new(Mutex::new(None)),
+                api,
+                mutations,
+                inner: Mutex::new(inner),
+            }),
+        };
         mode.load_saved(&*new_id).await?;
         Ok(mode)
     }
@@ -483,13 +512,25 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
     /// Native sign-in: ask the server for a code, let the caller show it, and wait for the person to approve it in a
     /// browser. On approval the token is saved and the app switches to server mode (the caller then calls
     /// [`sync`](Self::sync)).
-    pub async fn sign_in_with_device_code(&self, address: &str, on_progress: impl FnMut(DeviceSignInProgress), signal: Option<&AbortSignal>) -> Result<DeviceSignInResult, ServerModeError> {
+    pub async fn sign_in_with_device_code(
+        &self,
+        address: &str,
+        on_progress: impl FnMut(DeviceSignInProgress),
+        signal: Option<&AbortSignal>,
+    ) -> Result<DeviceSignInResult, ServerModeError> {
         let url = normalize_server_url(address).map_err(ServerModeError::Message)?;
         let api = self.make_unauthenticated(&url);
         let result = api.sign_in_with_device_code(&(self.shared.device_name)(), on_progress, signal).await?;
         if let DeviceSignInResult::SignedIn { token, me } = &result {
             self.reset_local_copy().await?;
-            self.save_config(Some(StoredConfig { url, token: Some(token.clone()), user_name: Some(me.display_name.clone()), role: Some(role_name(me.role)), token_in_secret_store: None })).await?;
+            self.save_config(Some(StoredConfig {
+                url,
+                token: Some(token.clone()),
+                user_name: Some(me.display_name.clone()),
+                role: Some(role_name(me.role)),
+                token_in_secret_store: None,
+            }))
+            .await?;
             self.set_status(|s| {
                 s.offline = false;
                 s.error = None;
@@ -515,10 +556,18 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
         if !me.enrolled {
             return Ok(false);
         }
-        let unchanged = self.shared.inner.lock().unwrap().config.as_ref().is_some_and(|c| c.url.is_empty() && c.user_name.as_deref() == Some(me.display_name.as_str()));
+        let unchanged =
+            self.shared.inner.lock().unwrap().config.as_ref().is_some_and(|c| c.url.is_empty() && c.user_name.as_deref() == Some(me.display_name.as_str()));
         if !unchanged {
             self.reset_local_copy().await?;
-            self.save_config(Some(StoredConfig { url: String::new(), token: None, user_name: Some(me.display_name.clone()), role: Some(role_name(me.role)), token_in_secret_store: None })).await?;
+            self.save_config(Some(StoredConfig {
+                url: String::new(),
+                token: None,
+                user_name: Some(me.display_name.clone()),
+                role: Some(role_name(me.role)),
+                token_in_secret_store: None,
+            }))
+            .await?;
         }
         Ok(true)
     }
@@ -570,7 +619,11 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
             }
             let now = self.now_ms();
             inner.last_push = LastPush { track_file_id: state.current_track_file_id.clone(), playing, at_ms: now };
-            MutationDto::PlaybackStateSet { op_id: String::new(), device_id: inner.device_id.clone(), state: playback_payload(&state, &(self.shared.device_name)(), now as f64, playing) }
+            MutationDto::PlaybackStateSet {
+                op_id: String::new(),
+                device_id: inner.device_id.clone(),
+                state: playback_payload(&state, &(self.shared.device_name)(), now as f64, playing),
+            }
         };
         let this = self.clone();
         self.shared.runtime.spawn(Box::pin(async move { this.shared.mutations.enqueue(mutation).await }));
@@ -773,13 +826,18 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
             (inner.cached_roots.first().map(|r| r.id.clone()), inner.device_id.clone())
         };
         let runtime = self.shared.runtime.clone();
-        let ctx = ApplyContext { store: &*self.shared.store, default_root_id: &move || root.clone(), now: &move || runtime.now_ms() as f64, device_id: &device_id };
+        let ctx =
+            ApplyContext { store: &*self.shared.store, default_root_id: &move || root.clone(), now: &move || runtime.now_ms() as f64, device_id: &device_id };
         apply_change(&ctx, change).await
     }
 
     async fn set_roots(&self, roots: &[RootDto]) -> Result<(), StoreError> {
         // Lyrics-only roots are not music libraries (and lyrics aren't served to the app yet).
-        let cached: Vec<GrantedRoot> = roots.iter().filter(|r| r.kind == DtoRootKind::Library).map(|r| GrantedRoot { id: r.id.clone(), display_name: r.display_name.clone(), kind: RootKind::Library, removable: false }).collect();
+        let cached: Vec<GrantedRoot> = roots
+            .iter()
+            .filter(|r| r.kind == DtoRootKind::Library)
+            .map(|r| GrantedRoot { id: r.id.clone(), display_name: r.display_name.clone(), kind: RootKind::Library, removable: false })
+            .collect();
         self.shared.store.put_setting(ROOTS_KEY, &encode_roots(&cached)).await?;
         self.shared.inner.lock().unwrap().cached_roots = cached;
         Ok(())
@@ -827,7 +885,14 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
         let root_ids: HashSet<String> = self.shared.inner.lock().unwrap().cached_roots.iter().map(|r| r.id.clone()).collect();
         let held_tracks = self.shared.store.list_all_tracks().await?.iter().filter(|t| root_ids.contains(&t.root_id)).count() as u64;
         // The user's own playlists live in the same store but are not part of the server's shared-playlist total.
-        let held_playlists = self.shared.store.list_all_playlists().await?.iter().filter(|p| root_ids.contains(&p.root_id) && !p.id.starts_with(USER_PLAYLIST_ID_PREFIX)).count() as u64;
+        let held_playlists = self
+            .shared
+            .store
+            .list_all_playlists()
+            .await?
+            .iter()
+            .filter(|p| root_ids.contains(&p.root_id) && !p.id.starts_with(USER_PLAYLIST_ID_PREFIX))
+            .count() as u64;
         Ok(held_tracks == tracks && held_playlists == playlists)
     }
 
@@ -859,7 +924,9 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
 
 // ---------------------------------------------------------------- what other modules read this through
 
-impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRuntime + 'static, K: SecretStore + 'static> ServerLink for ServerMode<S, T, R, K> {
+impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRuntime + 'static, K: SecretStore + 'static> ServerLink
+    for ServerMode<S, T, R, K>
+{
     fn is_active(&self) -> bool {
         ServerMode::is_active(self)
     }
@@ -886,19 +953,27 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
     }
 }
 
-impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRuntime + 'static, K: SecretStore + 'static> CoverFetch for ServerMode<S, T, R, K> {
+impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRuntime + 'static, K: SecretStore + 'static> CoverFetch
+    for ServerMode<S, T, R, K>
+{
     async fn fetch_cover(&self, file_id: &str) -> Option<Result<(Vec<u8>, String), CoverFetchError>> {
         self.get_api()?.fetch_cover(file_id).await
     }
 }
 
-impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRuntime + 'static, K: SecretStore + 'static> ServerLyricsEditing for ServerMode<S, T, R, K> {
+impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRuntime + 'static, K: SecretStore + 'static> ServerLyricsEditing
+    for ServerMode<S, T, R, K>
+{
     async fn source(&self, track_file_id: &str) -> Result<LyricsSource, LyricsEditError> {
         let api = self.get_api().ok_or(LyricsEditError::NotSignedIn)?;
         let source = api.lyrics_source(&encode_track_key(track_file_id)).await?;
         Ok(LyricsSource {
             assigned: source.assigned,
-            candidates: source.candidates.into_iter().map(|c| FileRef { id: c.id, name: c.name, relative_path: c.relative_path, size_bytes: 0, last_modified_ms: 0.0 }).collect(),
+            candidates: source
+                .candidates
+                .into_iter()
+                .map(|c| FileRef { id: c.id, name: c.name, relative_path: c.relative_path, size_bytes: 0, last_modified_ms: 0.0 })
+                .collect(),
         })
     }
 

@@ -1,7 +1,5 @@
 use beatseam_api::encode_track_key;
-use beatseam_core::library_store::{
-    AnalysisResult, LibraryStore, LyricsScope, PlaybackState, PlaylistRecord, StoreError, TrackRecord,
-};
+use beatseam_core::library_store::{AnalysisResult, LibraryStore, LyricsScope, PlaybackState, PlaylistRecord, StoreError, TrackRecord};
 use beatseam_core::metadata::{CoverArtBytes, TrackMetadata};
 use laravel::db;
 
@@ -48,13 +46,7 @@ struct PlaylistRow {
 
 impl PlaylistRow {
     fn into_record(self) -> PlaylistRecord {
-        PlaylistRecord {
-            id: self.id,
-            root_id: self.root_id,
-            file_id: self.file_id,
-            name: self.name,
-            track_file_ids: self.track_file_ids.unwrap_or_default(),
-        }
+        PlaylistRecord { id: self.id, root_id: self.root_id, file_id: self.file_id, name: self.name, track_file_ids: self.track_file_ids.unwrap_or_default() }
     }
 }
 
@@ -121,10 +113,7 @@ impl LibraryStore for ServerStore {
 
     async fn delete_track(&self, file_id: &str) -> Result<(), StoreError> {
         let file_id = file_id.to_owned();
-        db::query!("DELETE FROM tracks WHERE file_id = {file_id}")
-            .delete()
-            .await
-            .map_err(store_err)?;
+        db::query!("DELETE FROM tracks WHERE file_id = {file_id}").delete().await.map_err(store_err)?;
         Ok(())
     }
 
@@ -149,10 +138,7 @@ impl LibraryStore for ServerStore {
 
     async fn delete_playlist(&self, id: &str) -> Result<(), StoreError> {
         let id = id.to_owned();
-        db::query!("DELETE FROM playlists WHERE id = {id}")
-            .delete()
-            .await
-            .map_err(store_err)?;
+        db::query!("DELETE FROM playlists WHERE id = {id}").delete().await.map_err(store_err)?;
         Ok(())
     }
 
@@ -181,22 +167,18 @@ impl LibraryStore for ServerStore {
     }
 
     async fn list_all_tracks(&self) -> Result<Vec<TrackRecord>, StoreError> {
-        let rows = db::query!(
-            "SELECT file_id, root_id, relative_path, size_bytes, last_modified_ms, missing FROM tracks"
-        )
-        .select_as::<TrackRow>()
-        .await
-        .map_err(store_err)?;
+        let rows = db::query!("SELECT file_id, root_id, relative_path, size_bytes, last_modified_ms, missing FROM tracks")
+            .select_as::<TrackRow>()
+            .await
+            .map_err(store_err)?;
         Ok(rows.into_iter().map(TrackRow::into_record).collect())
     }
 
     async fn list_all_playlists(&self) -> Result<Vec<PlaylistRecord>, StoreError> {
-        let rows = db::query!(
-            "SELECT id, root_id, file_id, name, array_to_json(track_file_ids) AS track_file_ids FROM playlists"
-        )
-        .select_as::<PlaylistRow>()
-        .await
-        .map_err(store_err)?;
+        let rows = db::query!("SELECT id, root_id, file_id, name, array_to_json(track_file_ids) AS track_file_ids FROM playlists")
+            .select_as::<PlaylistRow>()
+            .await
+            .map_err(store_err)?;
         Ok(rows.into_iter().map(PlaylistRow::into_record).collect())
     }
 
@@ -292,10 +274,7 @@ impl LibraryStore for ServerStore {
 
     async fn get_cover_art(&self, file_id: &str) -> Result<Option<String>, StoreError> {
         let file_id = file_id.to_owned();
-        let present: Option<String> = db::query!("SELECT file_id FROM cover_art WHERE file_id = {file_id}")
-            .scalar::<String>()
-            .await
-            .map_err(store_err)?;
+        let present: Option<String> = db::query!("SELECT file_id FROM cover_art WHERE file_id = {file_id}").scalar::<String>().await.map_err(store_err)?;
         Ok(present.map(|id| format!("/api/v1/tracks/{}/cover", encode_track_key(&id))))
     }
 
@@ -303,10 +282,7 @@ impl LibraryStore for ServerStore {
         let file_id = file_id.to_owned();
         match art {
             None => {
-                db::query!("DELETE FROM cover_art WHERE file_id = {file_id}")
-                    .delete()
-                    .await
-                    .map_err(store_err)?;
+                db::query!("DELETE FROM cover_art WHERE file_id = {file_id}").delete().await.map_err(store_err)?;
             }
             Some(art) => {
                 let mime_type = art.mime_type;
@@ -337,17 +313,8 @@ impl LibraryStore for ServerStore {
             root_id: String,
             relative_path: String,
         }
-        let rows = db::query!("SELECT root_id, relative_path FROM lyrics_scopes")
-            .select_as::<ScopeRow>()
-            .await
-            .map_err(store_err)?;
-        Ok(rows
-            .into_iter()
-            .map(|row| LyricsScope {
-                root_id: row.root_id,
-                relative_path: row.relative_path,
-            })
-            .collect())
+        let rows = db::query!("SELECT root_id, relative_path FROM lyrics_scopes").select_as::<ScopeRow>().await.map_err(store_err)?;
+        Ok(rows.into_iter().map(|row| LyricsScope { root_id: row.root_id, relative_path: row.relative_path }).collect())
     }
 
     async fn add_lyrics_scope(&self, scope: LyricsScope) -> Result<(), StoreError> {
@@ -366,12 +333,7 @@ impl LibraryStore for ServerStore {
     async fn remove_lyrics_scope(&self, root_id: &str, relative_path: &str) -> Result<(), StoreError> {
         let root_id = root_id.to_owned();
         let relative_path = relative_path.to_owned();
-        db::query!(
-            "DELETE FROM lyrics_scopes WHERE root_id = {root_id} AND relative_path = {relative_path}"
-        )
-        .delete()
-        .await
-        .map_err(store_err)?;
+        db::query!("DELETE FROM lyrics_scopes WHERE root_id = {root_id} AND relative_path = {relative_path}").delete().await.map_err(store_err)?;
         Ok(())
     }
 
@@ -381,10 +343,8 @@ impl LibraryStore for ServerStore {
         struct AssignmentRow {
             lrc_file_id: Option<String>,
         }
-        let row = db::query!("SELECT lrc_file_id FROM lyrics_assignments WHERE file_id = {file_id}")
-            .select_one_as::<AssignmentRow>()
-            .await
-            .map_err(store_err)?;
+        let row =
+            db::query!("SELECT lrc_file_id FROM lyrics_assignments WHERE file_id = {file_id}").select_one_as::<AssignmentRow>().await.map_err(store_err)?;
         Ok(row.and_then(|row| row.lrc_file_id))
     }
 
@@ -402,10 +362,7 @@ impl LibraryStore for ServerStore {
 
     async fn get_setting(&self, key: &str) -> Result<Option<String>, StoreError> {
         let key = format!("setting:{key}");
-        let row: Option<String> = db::query!("SELECT value FROM kv WHERE key = {key}")
-            .scalar::<String>()
-            .await
-            .map_err(store_err)?;
+        let row: Option<String> = db::query!("SELECT value FROM kv WHERE key = {key}").scalar::<String>().await.map_err(store_err)?;
         Ok(row)
     }
 

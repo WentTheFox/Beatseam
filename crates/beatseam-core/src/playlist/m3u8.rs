@@ -73,11 +73,7 @@ pub fn parse_m3u8(text: &str) -> Vec<M3u8Entry> {
             continue;
         }
 
-        entries.push(M3u8Entry {
-            raw_path: line.to_owned(),
-            duration_seconds: pending_duration.take(),
-            title: pending_title.take(),
-        });
+        entries.push(M3u8Entry { raw_path: line.to_owned(), duration_seconds: pending_duration.take(), title: pending_title.take() });
     }
 
     entries
@@ -163,10 +159,7 @@ mod tests {
         let text = ["#EXTM3U", "#EXTINF:215,Artist - Track One", "Track One.mp3", "#EXTINF:-1,Artist - Track Two", "subdir/Track Two.mp3"].join("\n");
         assert_eq!(
             parse_m3u8(&text),
-            vec![
-                entry("Track One.mp3", Some(215.0), Some("Artist - Track One")),
-                entry("subdir/Track Two.mp3", Some(-1.0), Some("Artist - Track Two")),
-            ]
+            vec![entry("Track One.mp3", Some(215.0), Some("Artist - Track One")), entry("subdir/Track Two.mp3", Some(-1.0), Some("Artist - Track Two")),]
         );
     }
 
@@ -282,10 +275,7 @@ mod tests {
 
     #[test]
     fn writes_an_extinf_directive_when_duration_or_title_are_given() {
-        assert_eq!(
-            format_m3u8(&[entry("Track One.mp3", Some(215.0), Some("Artist - Track One"))]),
-            "#EXTM3U\n#EXTINF:215,Artist - Track One\nTrack One.mp3\n"
-        );
+        assert_eq!(format_m3u8(&[entry("Track One.mp3", Some(215.0), Some("Artist - Track One"))]), "#EXTM3U\n#EXTINF:215,Artist - Track One\nTrack One.mp3\n");
     }
 
     #[test]

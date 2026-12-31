@@ -35,13 +35,7 @@ pub struct JobCounts {
 
 impl JobCounts {
     pub fn into_dto(self) -> beatseam_api::JobCountsDto {
-        beatseam_api::JobCountsDto {
-            pending: self.pending,
-            retrying: self.retrying,
-            running: self.running,
-            done: self.done,
-            skipped: self.skipped,
-        }
+        beatseam_api::JobCountsDto { pending: self.pending, retrying: self.retrying, running: self.running, done: self.done, skipped: self.skipped }
     }
 }
 
@@ -157,15 +151,7 @@ impl JobQueue {
         Ok(())
     }
 
-    pub async fn fail(
-        &self,
-        job: &ClaimedJob,
-        worker_id: &str,
-        stage: &str,
-        error: &str,
-        max_attempts: u32,
-        backoff_base_ms: u64,
-    ) -> laravel::Result<bool> {
+    pub async fn fail(&self, job: &ClaimedJob, worker_id: &str, stage: &str, error: &str, max_attempts: u32, backoff_base_ms: u64) -> laravel::Result<bool> {
         let message: String = error.chars().take(MAX_ERROR_LENGTH).collect();
         let will_retry = (job.attempts as u64) < u64::from(max_attempts);
         let file_id = job.file_id.clone();
@@ -203,10 +189,7 @@ impl JobQueue {
     }
 
     pub async fn has_work(&self) -> laravel::Result<bool> {
-        let count: i64 = db::query!("SELECT COUNT(*) AS count FROM track_jobs WHERE state IN ('PENDING', 'RUNNING')")
-            .scalar::<i64>()
-            .await?
-            .unwrap_or(0);
+        let count: i64 = db::query!("SELECT COUNT(*) AS count FROM track_jobs WHERE state IN ('PENDING', 'RUNNING')").scalar::<i64>().await?.unwrap_or(0);
         Ok(count > 0)
     }
 
@@ -349,11 +332,7 @@ impl JobQueue {
     }
 
     pub async fn prune_failures(&self, retain_ms: i64) -> laravel::Result<u64> {
-        let affected = db::query!(
-            "DELETE FROM track_job_failures WHERE at < now() - ({retain_ms}::bigint * interval '1 millisecond')"
-        )
-        .delete()
-        .await?;
+        let affected = db::query!("DELETE FROM track_job_failures WHERE at < now() - ({retain_ms}::bigint * interval '1 millisecond')").delete().await?;
         Ok(affected)
     }
 }

@@ -38,7 +38,12 @@ impl RangeReader {
         for (k, v) in &self.headers {
             builder = builder.header(k, v);
         }
-        let builder = builder.config().timeout_connect(Some(Duration::from_secs(15))).timeout_recv_response(Some(Duration::from_secs(30))).timeout_recv_body(Some(Duration::from_secs(120))).build();
+        let builder = builder
+            .config()
+            .timeout_connect(Some(Duration::from_secs(15)))
+            .timeout_recv_response(Some(Duration::from_secs(30)))
+            .timeout_recv_body(Some(Duration::from_secs(120)))
+            .build();
         let response = builder.call().map_err(io::Error::other)?;
         let header = |name: &str| response.headers().get(name).and_then(|v| v.to_str().ok());
         let (start, length) = match response.status().as_u16() {
@@ -160,7 +165,12 @@ mod tests {
                 let from: usize = request.split("range: bytes=").nth(1).and_then(|r| r.split('-').next()?.parse().ok()).unwrap_or(0);
                 let first = log.lock().unwrap().is_empty();
                 log.lock().unwrap().push(from);
-                let head = format!("HTTP/1.1 206 Partial Content\r\ncontent-range: bytes {from}-{}/{}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", DATA.len() - 1, DATA.len(), DATA.len() - from);
+                let head = format!(
+                    "HTTP/1.1 206 Partial Content\r\ncontent-range: bytes {from}-{}/{}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    DATA.len() - 1,
+                    DATA.len(),
+                    DATA.len() - from
+                );
                 stream.write_all(head.as_bytes()).unwrap();
                 stream.write_all(if first { &DATA[from..from + 5] } else { &DATA[from..] }).unwrap();
             }

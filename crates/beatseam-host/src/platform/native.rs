@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use beatseam_audio::MixerEngine;
-use beatseam_core::discord::DiscordNowPlayingInfo;
 #[cfg(not(target_os = "android"))]
 use beatseam_core::discord::DEFAULT_DISCORD_APPLICATION_ID;
+use beatseam_core::discord::DiscordNowPlayingInfo;
 use beatseam_core::file_access::{FileAccess, FileRef, GrantedRoot, RootKind};
 use beatseam_native::{SqliteLibraryStore, StdFileAccess};
 use platform_desktop::{CpalOutput, PersistentRoots, default_output_format};

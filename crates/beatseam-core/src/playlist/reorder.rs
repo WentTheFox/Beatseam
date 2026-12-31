@@ -7,11 +7,7 @@ pub enum Position {
 /// `ids` with `moving` taken out and re-inserted, in the order given, before or after `anchor`. `None` if the
 /// anchor isn't in the list once the moving tracks are removed (nothing sensible to do).
 pub fn move_within<S: AsRef<str>>(ids: &[S], moving: &[S], anchor: &str, position: Position) -> Option<Vec<String>> {
-    let remaining: Vec<&str> = ids
-        .iter()
-        .map(AsRef::as_ref)
-        .filter(|id| !moving.iter().any(|m| m.as_ref() == *id))
-        .collect();
+    let remaining: Vec<&str> = ids.iter().map(AsRef::as_ref).filter(|id| !moving.iter().any(|m| m.as_ref() == *id)).collect();
     let anchor_index = remaining.iter().position(|id| *id == anchor)?;
     let insert_at = match position {
         Position::Before => anchor_index,

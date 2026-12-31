@@ -171,9 +171,13 @@ pub struct SessionSummaryDto {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum LoginResultDto {
-    Ok { me: MeDto },
+    Ok {
+        me: MeDto,
+    },
     /// Password accepted; now needs a TOTP or recovery code.
-    MfaRequired { mfa_token: String },
+    MfaRequired {
+        mfa_token: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -255,7 +259,10 @@ pub enum DeviceWaitResultDto {
     /// Not decided yet - ask again straight away (the request is held open, so this is a long-poll, not a timer).
     Pending,
     /// Shown once: the bearer token for `Authorization: Bearer ...`.
-    Approved { token: String, me: MeDto },
+    Approved {
+        token: String,
+        me: MeDto,
+    },
     Denied,
     Expired,
 }

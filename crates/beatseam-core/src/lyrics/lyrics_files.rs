@@ -88,7 +88,13 @@ pub fn decode_lyrics_file_index(raw: &str) -> Option<Vec<LyricsFileRef>> {
         .map(|v| {
             let text = |k: &str| v.get(k)?.as_str().map(str::to_owned);
             Some(LyricsFileRef {
-                file: FileRef { id: text("id")?, name: text("name")?, relative_path: text("relativePath")?, size_bytes: v.get("sizeBytes")?.as_u64()?, last_modified_ms: v.get("lastModifiedMs")?.as_f64()? },
+                file: FileRef {
+                    id: text("id")?,
+                    name: text("name")?,
+                    relative_path: text("relativePath")?,
+                    size_bytes: v.get("sizeBytes")?.as_u64()?,
+                    last_modified_ms: v.get("lastModifiedMs")?.as_f64()?,
+                },
                 root_id: text("rootId")?,
             })
         })
@@ -99,7 +105,10 @@ pub fn decode_lyrics_file_index(raw: &str) -> Option<Vec<LyricsFileRef>> {
 /// returns, but keeps this total).
 fn translation_file_name(native_name: &str) -> Option<String> {
     let stem_chars = native_name.chars().count().checked_sub(LRC_EXTENSION.len())?;
-    native_name.to_lowercase().ends_with(LRC_EXTENSION).then(|| format!("{}.{TRANSLATION_LANGUAGE_CODE}.lrc", native_name.chars().take(stem_chars).collect::<String>()))
+    native_name
+        .to_lowercase()
+        .ends_with(LRC_EXTENSION)
+        .then(|| format!("{}.{TRANSLATION_LANGUAGE_CODE}.lrc", native_name.chars().take(stem_chars).collect::<String>()))
 }
 
 /// Resolves, caches and loads a library's lyrics. Create one per file access and reuse it: the scope-scan cache lives in
@@ -139,9 +148,10 @@ impl<F: FileAccess, S: LibraryStore> LyricsLoader<F, S> {
         let key = lyrics_scopes_cache_key(scopes);
         let now = (self.now_ms)();
         if let Some((files, fetched_at)) = self.cache.lock().unwrap().get(&key)
-            && now.saturating_sub(*fetched_at) < SCAN_CACHE_TTL_MS {
-                return Ok(files.clone());
-            }
+            && now.saturating_sub(*fetched_at) < SCAN_CACHE_TTL_MS
+        {
+            return Ok(files.clone());
+        }
         let mut files = Vec::new();
         for scope in scopes {
             let found = scan_lyrics_root(&*self.file_access, &scope.root_id, Some(&scope.relative_path)).await?;
@@ -247,7 +257,10 @@ mod tests {
     fn loader(files: &[(&str, &str)]) -> (LyricsLoader<MemoryFileAccess, MemoryLibraryStore>, Arc<AtomicU64>) {
         let clock = Arc::new(AtomicU64::new(1_000));
         let c = clock.clone();
-        (LyricsLoader::new(Arc::new(MemoryFileAccess::new(files.iter().copied())), Arc::new(MemoryLibraryStore::new()), move || c.load(Ordering::SeqCst)), clock)
+        (
+            LyricsLoader::new(Arc::new(MemoryFileAccess::new(files.iter().copied())), Arc::new(MemoryLibraryStore::new()), move || c.load(Ordering::SeqCst)),
+            clock,
+        )
     }
 
     fn assign(l: &LyricsLoader<MemoryFileAccess, MemoryLibraryStore>, track: &str, lrc: &str) {
@@ -301,13 +314,25 @@ mod tests {
             block_on(l.store().put_setting("lyricsFileIndex:root:", bad)).unwrap();
             let files = block_on(l.get_lyrics_file_index(&[SCOPE()])).unwrap();
             assert_eq!(files.len(), 1, "{bad}");
-            assert!(decode_lyrics_file_index(&block_on(l.store().get_setting("lyricsFileIndex:root:")).unwrap().unwrap()).is_some(), "overwritten with a good one");
+            assert!(
+                decode_lyrics_file_index(&block_on(l.store().get_setting("lyricsFileIndex:root:")).unwrap().unwrap()).is_some(),
+                "overwritten with a good one"
+            );
         }
     }
 
     #[test]
     fn the_index_json_round_trips_including_fractional_mtimes_and_awkward_names() {
-        let files = vec![LyricsFileRef { file: FileRef { id: "L:é \"q\".lrc".into(), name: "é \"q\".lrc".into(), relative_path: "d/é \"q\".lrc".into(), size_bytes: 123, last_modified_ms: 1700000000123.456 }, root_id: "L".into() }];
+        let files = vec![LyricsFileRef {
+            file: FileRef {
+                id: "L:é \"q\".lrc".into(),
+                name: "é \"q\".lrc".into(),
+                relative_path: "d/é \"q\".lrc".into(),
+                size_bytes: 123,
+                last_modified_ms: 1700000000123.456,
+            },
+            root_id: "L".into(),
+        }];
         assert_eq!(decode_lyrics_file_index(&encode_lyrics_file_index(&files)), Some(files));
         assert_eq!(decode_lyrics_file_index("[]"), Some(vec![]));
     }
@@ -455,6 +480,9 @@ mod tests {
         let pending = make(FileAccessError::PermissionPending { root_display_name: "Music".into() });
         assert_eq!(block_on(pending.ensure_lyrics_assignment(&[SCOPE()], "t", "A.mp3")), Ok(()));
         let broken = make(FileAccessError::UnknownRoot("Lyrics".into()));
-        assert_eq!(block_on(broken.ensure_lyrics_assignment(&[SCOPE()], "t", "A.mp3")), Err(LibraryError::FileAccess(FileAccessError::UnknownRoot("Lyrics".into()))));
+        assert_eq!(
+            block_on(broken.ensure_lyrics_assignment(&[SCOPE()], "t", "A.mp3")),
+            Err(LibraryError::FileAccess(FileAccessError::UnknownRoot("Lyrics".into())))
+        );
     }
 }

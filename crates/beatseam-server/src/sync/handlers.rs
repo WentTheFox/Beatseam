@@ -10,15 +10,11 @@ use crate::library::service::LibraryState;
 pub async fn changes(state: Inject<LibraryState>, request: Request) -> laravel::Result<Json<SyncChangesResponseDto>> {
     let actor = principal(&request)?;
     let query = validate::query_map(&request);
-    let since_raw = query
-        .get("since")
-        .ok_or_else(|| ApiFailure::bad_request("since: Required"))?;
+    let since_raw = query.get("since").ok_or_else(|| ApiFailure::bad_request("since: Required"))?;
     if since_raw.is_empty() || !since_raw.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(ApiFailure::bad_request("since: Invalid input").into());
     }
-    let since: i64 = since_raw
-        .parse()
-        .map_err(|_| ApiFailure::bad_request("since: Invalid input"))?;
+    let since: i64 = since_raw.parse().map_err(|_| ApiFailure::bad_request("since: Invalid input"))?;
     let limit = validate::parse_limit(&query, 500)?;
     let response = crate::sync::service::changes_since(&state, since, limit, &actor.user.id).await?;
     Ok(Json(response))

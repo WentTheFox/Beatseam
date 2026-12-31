@@ -245,10 +245,11 @@ impl<F: FileAccess, S: LibraryStore, T: TagReader, H: HttpTransport, R: CoverArt
     async fn resolve_cover_art(&self, art: Option<CoverArtBytes>) -> Option<CoverArtBytes> {
         let CoverArtBytes { mut mime_type, mut data } = art?;
         if data.len() > MAX_COVER_ART_BYTES
-            && let Some((resized_mime, resized)) = self.resizer.resize(&data, &mime_type, COVER_ART_MAX_DIMENSION_PX).await {
-                mime_type = resized_mime;
-                data = resized;
-            }
+            && let Some((resized_mime, resized)) = self.resizer.resize(&data, &mime_type, COVER_ART_MAX_DIMENSION_PX).await
+        {
+            mime_type = resized_mime;
+            data = resized;
+        }
         (data.len() <= MAX_COVER_ART_BYTES).then_some(CoverArtBytes { mime_type, data })
     }
 
@@ -304,7 +305,8 @@ mod tests {
                 Some(("album", v)) => (tags.album, any) = (Some(v.into()), true),
                 Some(("cover", v)) => {
                     let (mime, n) = v.split_once(':')?;
-                    (tags.cover_art, any) = (Some(CoverArtBytes { mime_type: mime.into(), data: (0..n.parse::<usize>().ok()?).map(|i| (i % 251) as u8).collect() }), true);
+                    (tags.cover_art, any) =
+                        (Some(CoverArtBytes { mime_type: mime.into(), data: (0..n.parse::<usize>().ok()?).map(|i| (i % 251) as u8).collect() }), true);
                 }
                 _ => {}
             }
@@ -319,7 +321,13 @@ mod tests {
     type Svc<R = NoResizer> = MetadataService<MemoryFileAccess, MemoryLibraryStore, fn(&[u8]) -> Option<ParsedTags>, NoHttp, R>;
 
     fn service(files: &[(&str, &str)]) -> Svc {
-        MetadataService::with_parts(Arc::new(MemoryFileAccess::new(files.iter().copied())), Arc::new(MemoryLibraryStore::new()), Arc::new(fake_tags as fn(&[u8]) -> Option<ParsedTags>), Arc::new(NoHttp), Arc::new(NoResizer))
+        MetadataService::with_parts(
+            Arc::new(MemoryFileAccess::new(files.iter().copied())),
+            Arc::new(MemoryLibraryStore::new()),
+            Arc::new(fake_tags as fn(&[u8]) -> Option<ParsedTags>),
+            Arc::new(NoHttp),
+            Arc::new(NoResizer),
+        )
     }
 
     fn ensure(s: &Svc, f: &FileRef, force: bool) -> TrackMetadata {
@@ -330,7 +338,10 @@ mod tests {
     fn reads_title_artist_and_album_and_persists_the_result() {
         let s = service(&[("a.mp3", "title=Song Title\nartist=The Artist\nalbum=Great Album")]);
         let result = ensure(&s, &file("a", 1000, 5.0), false);
-        assert_eq!((result.title.as_deref(), result.artists.as_slice(), result.album.as_deref()), (Some("Song Title"), ["The Artist".to_string()].as_slice(), Some("Great Album")));
+        assert_eq!(
+            (result.title.as_deref(), result.artists.as_slice(), result.album.as_deref()),
+            (Some("Song Title"), ["The Artist".to_string()].as_slice(), Some("Great Album"))
+        );
         assert_eq!(block_on(s.store().get_metadata("a")).unwrap(), Some(result.clone()));
         assert_eq!(result.parser_version, METADATA_PARSER_VERSION);
         assert_eq!((result.size_bytes, result.last_modified_ms), (1000, 5.0));
@@ -343,7 +354,18 @@ mod tests {
         let tag_size = 900_000usize;
         let audio: Vec<u8> = [vec![0xff, 0xfb, 0x90, 0x00], vec![0; 1000]].concat(); // a CBR 128 kbps/44.1 kHz frame header, no Xing
         let mut bytes = vec![0u8; 10 + tag_size + audio.len()];
-        bytes[..10].copy_from_slice(&[0x49, 0x44, 0x33, 3, 0, 0, (tag_size >> 21) as u8 & 0x7f, (tag_size >> 14) as u8 & 0x7f, (tag_size >> 7) as u8 & 0x7f, tag_size as u8 & 0x7f]);
+        bytes[..10].copy_from_slice(&[
+            0x49,
+            0x44,
+            0x33,
+            3,
+            0,
+            0,
+            (tag_size >> 21) as u8 & 0x7f,
+            (tag_size >> 14) as u8 & 0x7f,
+            (tag_size >> 7) as u8 & 0x7f,
+            tag_size as u8 & 0x7f,
+        ]);
         bytes[10 + tag_size..].copy_from_slice(&audio);
         // MemoryFileAccess stores text, so hand the bytes over through a one-off file access instead.
         struct Bytes(Vec<u8>);
@@ -407,12 +429,24 @@ mod tests {
 
     fn with_resizer(files: &[(&str, &str)], resizer: Recording) -> (Svc<Recording>, Arc<Recording>) {
         let resizer = Arc::new(resizer);
-        (MetadataService::with_parts(Arc::new(MemoryFileAccess::new(files.iter().copied())), Arc::new(MemoryLibraryStore::new()), Arc::new(fake_tags as fn(&[u8]) -> Option<ParsedTags>), Arc::new(NoHttp), resizer.clone()), resizer)
+        (
+            MetadataService::with_parts(
+                Arc::new(MemoryFileAccess::new(files.iter().copied())),
+                Arc::new(MemoryLibraryStore::new()),
+                Arc::new(fake_tags as fn(&[u8]) -> Option<ParsedTags>),
+                Arc::new(NoHttp),
+                resizer.clone(),
+            ),
+            resizer,
+        )
     }
 
     #[test]
     fn asks_the_resizer_to_shrink_art_over_the_cutoff_and_stores_the_result() {
-        let (s, r) = with_resizer(&[("a.mp3", "title=Song\ncover=image/jpeg:600000")], Recording { calls: Mutex::default(), answer: Some(("image/png".into(), vec![9, 9, 9])) });
+        let (s, r) = with_resizer(
+            &[("a.mp3", "title=Song\ncover=image/jpeg:600000")],
+            Recording { calls: Mutex::default(), answer: Some(("image/png".into(), vec![9, 9, 9])) },
+        );
         block_on(s.ensure_track_metadata(&file("a", 1000, 5.0), false)).unwrap();
         assert_eq!(*r.calls.lock().unwrap(), [("image/jpeg".to_string(), 600_000, COVER_ART_MAX_DIMENSION_PX)]);
         assert_eq!(block_on(s.store().get_cover_art("a")).unwrap().as_deref(), Some("data:image/png;base64,CQkJ"));
@@ -476,7 +510,17 @@ mod tests {
 
     #[test]
     fn freshness_needs_the_current_parser_version_and_an_exact_size_and_mtime() {
-        let stale = TrackMetadata { file_id: "a".into(), title: Some("x".into()), artists: vec![], album: None, duration_seconds: None, size_bytes: 1000, last_modified_ms: 5.0, parser_version: METADATA_PARSER_VERSION - 1, content_hash: None };
+        let stale = TrackMetadata {
+            file_id: "a".into(),
+            title: Some("x".into()),
+            artists: vec![],
+            album: None,
+            duration_seconds: None,
+            size_bytes: 1000,
+            last_modified_ms: 5.0,
+            parser_version: METADATA_PARSER_VERSION - 1,
+            content_hash: None,
+        };
         assert!(!is_metadata_fresh(Some(&stale), 1000, 5.0));
         assert!(!is_metadata_current(Some(&stale)));
         let current = TrackMetadata { parser_version: METADATA_PARSER_VERSION, ..stale };
@@ -537,7 +581,11 @@ mod tests {
             }
         }
         let reads = Arc::new(AtomicUsize::new(0));
-        let s = Arc::new(MetadataService::new(Arc::new(Counting { inner: MemoryFileAccess::new([("a.mp3", "title=Song Title")]), reads: reads.clone() }), Arc::new(MemoryLibraryStore::new()), Arc::new(fake_tags as fn(&[u8]) -> Option<ParsedTags>)));
+        let s = Arc::new(MetadataService::new(
+            Arc::new(Counting { inner: MemoryFileAccess::new([("a.mp3", "title=Song Title")]), reads: reads.clone() }),
+            Arc::new(MemoryLibraryStore::new()),
+            Arc::new(fake_tags as fn(&[u8]) -> Option<ParsedTags>),
+        ));
         let pool = Pool::new();
         let (s1, s2) = (s.clone(), s.clone());
         let first = pool.spawn(async move { s1.ensure_track_metadata(&file("a", 1000, 5.0), false).await });

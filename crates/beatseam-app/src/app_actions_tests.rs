@@ -6,7 +6,14 @@ use super::*;
 fn callbacks() -> (PlaylistActionCallbacks, Rc<RefCell<Vec<String>>>, Rc<RefCell<Vec<String>>>) {
     let (opened, rescanned): (Rc<RefCell<Vec<String>>>, Rc<RefCell<Vec<String>>>) = Default::default();
     let (o, r) = (opened.clone(), rescanned.clone());
-    (PlaylistActionCallbacks { rescan: Some(Rc::new(move |root| r.borrow_mut().push(root.to_owned()))), on_opened: Some(Rc::new(move |playlist, root| o.borrow_mut().push(format!("{}@{root}", playlist.id)))) }, opened, rescanned)
+    (
+        PlaylistActionCallbacks {
+            rescan: Some(Rc::new(move |root| r.borrow_mut().push(root.to_owned()))),
+            on_opened: Some(Rc::new(move |playlist, root| o.borrow_mut().push(format!("{}@{root}", playlist.id)))),
+        },
+        opened,
+        rescanned,
+    )
 }
 
 fn ids(v: &[&str]) -> Vec<String> {
@@ -33,7 +40,10 @@ fn now_playing_mirrors_what_is_playing_in_file_order() {
     let (cb, opened, _) = callbacks();
     f.app.show_now_playing(&cb);
     match f.read(|s| s.navigation.screen.clone()) {
-        ScreenState::Playlist(c) => assert_eq!((c.playlist.id.as_str(), c.playlist.name.as_str(), c.playlist.track_file_ids.clone()), ("virtual:root-1:now-playing", "Now Playing", ids(&["Track A.mp3", "Track B.mp3"]))),
+        ScreenState::Playlist(c) => assert_eq!(
+            (c.playlist.id.as_str(), c.playlist.name.as_str(), c.playlist.track_file_ids.clone()),
+            ("virtual:root-1:now-playing", "Now Playing", ids(&["Track A.mp3", "Track B.mp3"]))
+        ),
         ScreenState::Library => panic!("expected a playlist"),
     }
     assert_eq!(*opened.borrow(), ["virtual:root-1:now-playing@root-1"]);
@@ -153,7 +163,13 @@ fn a_persons_own_playlist_is_edited_through_the_server_not_by_rewriting_a_file()
     let (cb, _, rescanned) = callbacks();
     let own = PlaylistContext {
         root: root(),
-        playlist: beatseam_core::library_store::PlaylistRecord { id: "user:x".into(), root_id: "root-1".into(), file_id: "user:x".into(), name: "Mine".into(), track_file_ids: ids(&["Track A.mp3", "Track B.mp3"]) },
+        playlist: beatseam_core::library_store::PlaylistRecord {
+            id: "user:x".into(),
+            root_id: "root-1".into(),
+            file_id: "user:x".into(),
+            name: "Mine".into(),
+            track_file_ids: ids(&["Track A.mp3", "Track B.mp3"]),
+        },
         tracks: vec![],
     };
     f.app.open_playlist(own, &cb);
@@ -229,10 +245,16 @@ fn continuing_another_devices_playback_starts_the_same_playlist_track_and_positi
     f.settle();
     assert_eq!(result.take(), Some(Ok(true)));
     let player = f.app.publish_live();
-    assert_eq!((player.current_file_id.as_deref(), player.track.status, player.track.position_seconds, player.loop_mode), (Some("Track B.mp3"), TrackPlayerStatus::Playing, 42.0, LoopMode::One));
+    assert_eq!(
+        (player.current_file_id.as_deref(), player.track.status, player.track.position_seconds, player.loop_mode),
+        (Some("Track B.mp3"), TrackPlayerStatus::Playing, 42.0, LoopMode::One)
+    );
     assert_eq!(f.read(|s| s.navigation.playing_context.as_ref().map(|c| c.playlist.id.clone())).as_deref(), Some("Mix.m3u8"));
     let persisted = f.read(|s| s.persistence.state.clone());
-    assert_eq!((persisted.playlist_id.as_deref(), persisted.current_track_file_id.as_deref(), persisted.position_seconds, persisted.loop_mode), (Some("Mix.m3u8"), Some("Track B.mp3"), 42.0, LoopMode::One));
+    assert_eq!(
+        (persisted.playlist_id.as_deref(), persisted.current_track_file_id.as_deref(), persisted.position_seconds, persisted.loop_mode),
+        (Some("Mix.m3u8"), Some("Track B.mp3"), 42.0, LoopMode::One)
+    );
 }
 
 #[test]
@@ -261,7 +283,14 @@ fn notifications_can_be_added_updated_acted_on_dismissed_and_cleared() {
 
     let pressed = Rc::new(Cell::new(0));
     let p = pressed.clone();
-    let entry = |current| ProgressUpsert { id: "scan".into(), title: "Scanning".into(), detail: None, progress: Some(NotificationProgress { current, total: 10, done: false }), action_label: None, status: None };
+    let entry = |current| ProgressUpsert {
+        id: "scan".into(),
+        title: "Scanning".into(),
+        detail: None,
+        progress: Some(NotificationProgress { current, total: 10, done: false }),
+        action_label: None,
+        status: None,
+    };
     f.app.upsert_notification(ProgressNotification { entry: entry(1), action: Some(("Cancel".into(), Rc::new(move || p.set(p.get() + 1)))) });
     f.app.run_notification_action("scan");
     assert_eq!(pressed.get(), 1);

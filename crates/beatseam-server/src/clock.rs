@@ -8,10 +8,7 @@ static TOTP_OVERRIDE_MS: AtomicI64 = AtomicI64::new(SYSTEM);
 
 /// The current real time in milliseconds since the Unix epoch (`Date.now()`).
 pub fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|duration| duration.as_millis() as i64).unwrap_or(0)
 }
 
 /// The time TOTP codes are checked against: the real clock, unless the test hooks pinned it.

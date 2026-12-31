@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use beatseam_api::mutations::{MutationDto, MutationResultDto, MutationStatus, MAX_PLAYBACK_STATE_BYTES, MAX_SETTING_VALUE_BYTES};
+use beatseam_api::mutations::{MAX_PLAYBACK_STATE_BYTES, MAX_SETTING_VALUE_BYTES, MutationDto, MutationResultDto, MutationStatus};
 use beatseam_api::sync::{PlaybackStateDto, UserPlaylistDto, UserSettingDto};
 use laravel::db;
 use laravel::time::Timestamp;
@@ -31,12 +31,7 @@ impl UserPlaylistRow {
         UserPlaylistDto {
             id: self.id,
             name: self.name,
-            track_ids: self
-                .track_file_ids
-                .unwrap_or_default()
-                .into_iter()
-                .map(|id| beatseam_api::encode_track_key(&id))
-                .collect(),
+            track_ids: self.track_file_ids.unwrap_or_default().into_iter().map(|id| beatseam_api::encode_track_key(&id)).collect(),
             updated_at_ms: ms(self.updated_at) as f64,
         }
     }
@@ -82,11 +77,7 @@ struct PlaybackStateRow {
 }
 
 fn to_playback_state_dto(row: PlaybackStateRow) -> PlaybackStateDto {
-    PlaybackStateDto {
-        device_id: row.device_id,
-        state: row.state,
-        updated_at_ms: ms(row.updated_at) as f64,
-    }
+    PlaybackStateDto { device_id: row.device_id, state: row.state, updated_at_ms: ms(row.updated_at) as f64 }
 }
 
 pub async fn get_playback_states(user_id: &str, device_ids: &[String]) -> laravel::Result<HashMap<String, PlaybackStateDto>> {
@@ -101,10 +92,7 @@ pub async fn get_playback_states(user_id: &str, device_ids: &[String]) -> larave
     )
     .select_as::<PlaybackStateRow>()
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| (row.device_id.clone(), to_playback_state_dto(row)))
-        .collect())
+    Ok(rows.into_iter().map(|row| (row.device_id.clone(), to_playback_state_dto(row))).collect())
 }
 
 pub async fn playback_states_after(user_id: &str, after_device_id: Option<String>, limit: u32) -> laravel::Result<Vec<PlaybackStateDto>> {
@@ -130,11 +118,7 @@ struct SettingRow {
 
 impl SettingRow {
     fn into_dto(self) -> UserSettingDto {
-        UserSettingDto {
-            key: self.key,
-            value: self.value,
-            updated_at_ms: ms(self.updated_at) as f64,
-        }
+        UserSettingDto { key: self.key, value: self.value, updated_at_ms: ms(self.updated_at) as f64 }
     }
 }
 
@@ -144,11 +128,8 @@ pub async fn get_settings(user_id: &str, keys: &[String]) -> laravel::Result<Has
     }
     let user_id = user_id.to_owned();
     let keys = keys.to_vec();
-    let rows = db::query!(
-        "SELECT key, value, updated_at FROM user_settings WHERE user_id = {user_id} AND key IN ({...keys})"
-    )
-    .select_as::<SettingRow>()
-    .await?;
+    let rows =
+        db::query!("SELECT key, value, updated_at FROM user_settings WHERE user_id = {user_id} AND key IN ({...keys})").select_as::<SettingRow>().await?;
     Ok(rows.into_iter().map(|row| (row.key.clone(), row.into_dto())).collect())
 }
 
@@ -188,42 +169,19 @@ async fn apply_one(user_id: &str, mutation: MutationDto) -> laravel::Result<Muta
         .insert()
         .await?;
         if inserted.rows_affected() == 0 {
-            let earlier_user: Option<String> =
-                db::query!("SELECT user_id FROM applied_mutations WHERE op_id = {op_id_for_insert}")
-                    .scalar::<String>()
-                    .await?;
+            let earlier_user: Option<String> = db::query!("SELECT user_id FROM applied_mutations WHERE op_id = {op_id_for_insert}").scalar::<String>().await?;
             if earlier_user.as_deref() != Some(user_id) {
-                return Ok(MutationResultDto {
-                    op_id,
-                    status: MutationStatus::Rejected,
-                    error: Some("Operation id already used".to_owned()),
-                });
+                return Ok(MutationResultDto { op_id, status: MutationStatus::Rejected, error: Some("Operation id already used".to_owned()) });
             }
-            return Ok(MutationResultDto {
-                op_id,
-                status: MutationStatus::Duplicate,
-                error: None,
-            });
+            return Ok(MutationResultDto { op_id, status: MutationStatus::Duplicate, error: None });
         }
         match run_mutation(user_id, &mutation).await? {
-            Ok(()) => Ok(MutationResultDto {
-                op_id,
-                status: MutationStatus::Applied,
-                error: None,
-            }),
+            Ok(()) => Ok(MutationResultDto { op_id, status: MutationStatus::Applied, error: None }),
             Err(message) => {
                 let op_id_for_delete = op_id.clone();
                 let user_id_owned = user_id.to_owned();
-                db::query!(
-                    "DELETE FROM applied_mutations WHERE op_id = {op_id_for_delete} AND user_id = {user_id_owned}"
-                )
-                .delete()
-                .await?;
-                Ok(MutationResultDto {
-                    op_id,
-                    status: MutationStatus::Rejected,
-                    error: Some(message),
-                })
+                db::query!("DELETE FROM applied_mutations WHERE op_id = {op_id_for_delete} AND user_id = {user_id_owned}").delete().await?;
+                Ok(MutationResultDto { op_id, status: MutationStatus::Rejected, error: Some(message) })
             }
         }
     })
@@ -233,10 +191,7 @@ async fn apply_one(user_id: &str, mutation: MutationDto) -> laravel::Result<Muta
 type Rejection = Result<(), String>;
 
 fn file_ids_of(track_keys: &[String]) -> Result<Vec<String>, String> {
-    track_keys
-        .iter()
-        .map(|key| beatseam_api::decode_track_key(key).map_err(|_| "Malformed track id".to_owned()))
-        .collect()
+    track_keys.iter().map(|key| beatseam_api::decode_track_key(key).map_err(|_| "Malformed track id".to_owned())).collect()
 }
 
 fn unique(ids: Vec<String>) -> Vec<String> {
@@ -291,9 +246,7 @@ async fn run_mutation(user_id: &str, mutation: &MutationDto) -> laravel::Result<
                 owner_id: String,
             }
             let id_owned = id.clone();
-            let existing = db::query!("SELECT owner_id FROM user_playlists WHERE id = {id_owned}")
-                .select_one_as::<ExistingRow>()
-                .await?;
+            let existing = db::query!("SELECT owner_id FROM user_playlists WHERE id = {id_owned}").select_one_as::<ExistingRow>().await?;
             if let Some(existing) = existing {
                 if existing.owner_id != user_id {
                     return Ok(Err("That playlist id is taken".to_owned()));
@@ -305,10 +258,7 @@ async fn run_mutation(user_id: &str, mutation: &MutationDto) -> laravel::Result<
                 Err(message) => return Ok(Err(message)),
             };
             let user_id_owned = user_id.to_owned();
-            let count: i64 = db::query!("SELECT COUNT(*) AS count FROM user_playlists WHERE owner_id = {user_id_owned}")
-                .scalar::<i64>()
-                .await?
-                .unwrap_or(0);
+            let count: i64 = db::query!("SELECT COUNT(*) AS count FROM user_playlists WHERE owner_id = {user_id_owned}").scalar::<i64>().await?.unwrap_or(0);
             if count >= MAX_PLAYLISTS_PER_USER {
                 return Ok(Err("Too many playlists".to_owned()));
             }
@@ -327,11 +277,8 @@ async fn run_mutation(user_id: &str, mutation: &MutationDto) -> laravel::Result<
             let id_owned = id.clone();
             let user_id_owned = user_id.to_owned();
             let name = name.clone();
-            let affected = db::query!(
-                "UPDATE user_playlists SET name = {name}, updated_at = now() WHERE id = {id_owned} AND owner_id = {user_id_owned}"
-            )
-            .update()
-            .await?;
+            let affected =
+                db::query!("UPDATE user_playlists SET name = {name}, updated_at = now() WHERE id = {id_owned} AND owner_id = {user_id_owned}").update().await?;
             if affected == 0 {
                 return Ok(Err("No such playlist".to_owned()));
             }
@@ -340,9 +287,7 @@ async fn run_mutation(user_id: &str, mutation: &MutationDto) -> laravel::Result<
         MutationDto::PlaylistDelete { id, .. } => {
             let id_owned = id.clone();
             let user_id_owned = user_id.to_owned();
-            db::query!("DELETE FROM user_playlists WHERE id = {id_owned} AND owner_id = {user_id_owned}")
-                .delete()
-                .await?;
+            db::query!("DELETE FROM user_playlists WHERE id = {id_owned} AND owner_id = {user_id_owned}").delete().await?;
             Ok(Ok(()))
         }
         MutationDto::PlaylistAddTracks { id, track_ids, .. } => {
@@ -355,10 +300,7 @@ async fn run_mutation(user_id: &str, mutation: &MutationDto) -> laravel::Result<
                 Err(message) => return Ok(Err(message)),
             };
             let present: HashSet<&str> = current.iter().map(String::as_str).collect();
-            let additions: Vec<String> = unique(requested)
-                .into_iter()
-                .filter(|id| !present.contains(id.as_str()))
-                .collect();
+            let additions: Vec<String> = unique(requested).into_iter().filter(|id| !present.contains(id.as_str())).collect();
             if !additions.is_empty() {
                 let mut next = current;
                 next.extend(additions);
@@ -375,11 +317,7 @@ async fn run_mutation(user_id: &str, mutation: &MutationDto) -> laravel::Result<
                 Ok(ids) => ids.into_iter().collect(),
                 Err(message) => return Ok(Err(message)),
             };
-            let remaining: Vec<String> = current
-                .iter()
-                .filter(|id| !removed.contains(id.as_str()))
-                .cloned()
-                .collect();
+            let remaining: Vec<String> = current.iter().filter(|id| !removed.contains(id.as_str())).cloned().collect();
             if remaining.len() != current.len() {
                 update_playlist_tracks(id, &remaining).await?;
             }
@@ -420,16 +358,10 @@ async fn run_mutation(user_id: &str, mutation: &MutationDto) -> laravel::Result<
             let user_id_owned = user_id.to_owned();
             let key_owned = key.clone();
             let value = value.clone();
-            let exists: Option<String> = db::query!(
-                "SELECT key FROM user_settings WHERE user_id = {user_id_owned} AND key = {key_owned}"
-            )
-            .scalar::<String>()
-            .await?;
+            let exists: Option<String> =
+                db::query!("SELECT key FROM user_settings WHERE user_id = {user_id_owned} AND key = {key_owned}").scalar::<String>().await?;
             if exists.is_none() {
-                let count: i64 = db::query!("SELECT COUNT(*) AS count FROM user_settings WHERE user_id = {user_id_owned}")
-                    .scalar::<i64>()
-                    .await?
-                    .unwrap_or(0);
+                let count: i64 = db::query!("SELECT COUNT(*) AS count FROM user_settings WHERE user_id = {user_id_owned}").scalar::<i64>().await?.unwrap_or(0);
                 if count >= MAX_SETTINGS_PER_USER {
                     return Ok(Err("Too many settings".to_owned()));
                 }
@@ -446,12 +378,8 @@ async fn run_mutation(user_id: &str, mutation: &MutationDto) -> laravel::Result<
         MutationDto::SettingDelete { key, .. } => {
             let user_id_owned = user_id.to_owned();
             let key_owned = key.clone();
-            db::query!("DELETE FROM user_settings WHERE user_id = {user_id_owned} AND key = {key_owned}")
-                .delete()
-                .await?;
+            db::query!("DELETE FROM user_settings WHERE user_id = {user_id_owned} AND key = {key_owned}").delete().await?;
             Ok(Ok(()))
         }
     }
 }
-
-

@@ -161,7 +161,10 @@ mod tests {
 
     #[test]
     fn themes_match_the_typescript_colours() {
-        assert_eq!(colors_for(ThemeMode::Light, DEFAULT_ACCENT_ID), Colors { background: "#ffffff", text: "#111111", subtle_text: "#111111", accent: "#6181b8" });
+        assert_eq!(
+            colors_for(ThemeMode::Light, DEFAULT_ACCENT_ID),
+            Colors { background: "#ffffff", text: "#111111", subtle_text: "#111111", accent: "#6181b8" }
+        );
         assert_eq!(colors_for(ThemeMode::Flux, DEFAULT_ACCENT_ID).background, "#fbf1de");
         assert_eq!(colors_for(ThemeMode::Flux, DEFAULT_ACCENT_ID).text, "#3a2c17");
         assert_eq!(colors_for(ThemeMode::Dark, DEFAULT_ACCENT_ID).background, "#111111");
@@ -187,7 +190,16 @@ mod tests {
 
     #[test]
     fn line_heights_are_explicit_whole_pixels() {
-        for h in [line_height::SMALL, line_height::CAPTION, line_height::BODY_SMALL, line_height::BODY, line_height::LEAD, line_height::HEADING, line_height::TITLE, line_height::DISPLAY] {
+        for h in [
+            line_height::SMALL,
+            line_height::CAPTION,
+            line_height::BODY_SMALL,
+            line_height::BODY,
+            line_height::LEAD,
+            line_height::HEADING,
+            line_height::TITLE,
+            line_height::DISPLAY,
+        ] {
             assert_eq!(h.fract(), 0.0, "{h} must be a whole pixel");
         }
     }

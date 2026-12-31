@@ -8,11 +8,7 @@ use crate::app_view::{BeatseamAppView, UiHost, click_action, icon_button};
 use crate::theme::Palette;
 use crate::widgets::*;
 
-pub(crate) fn render_header_actions<H: UiHost + 'static>(
-    model: &AppViewModel,
-    palette: &Palette,
-    weak: &WeakEntity<BeatseamAppView<H>>,
-) -> AnyElement {
+pub(crate) fn render_header_actions<H: UiHost + 'static>(model: &AppViewModel, palette: &Palette, weak: &WeakEntity<BeatseamAppView<H>>) -> AnyElement {
     let mut children: Vec<AnyElement> = Vec::new();
     if let Some(menu) = &model.header.lyrics_menu {
         let mut btn = div()
@@ -91,4 +87,3 @@ pub(crate) fn render_lyrics_menu<H: UiHost + 'static>(
         .children(items)
         .into_any_element()
 }
-

@@ -82,7 +82,9 @@ impl CallOptions {
 pub enum FileAccessError {
     /// Returned instead of prompting when a call is marked `allow_prompt: false` and the underlying grant needs
     /// re-confirming.
-    PermissionPending { root_display_name: String },
+    PermissionPending {
+        root_display_name: String,
+    },
     /// No root with that id is granted (it may have been revoked).
     UnknownRoot(String),
     /// The file or directory is gone.
@@ -95,7 +97,9 @@ pub enum FileAccessError {
 impl fmt::Display for FileAccessError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::PermissionPending { root_display_name } => write!(f, "Read permission for \"{root_display_name}\" needs to be re-granted, but this call isn't allowed to prompt for it."),
+            Self::PermissionPending { root_display_name } => {
+                write!(f, "Read permission for \"{root_display_name}\" needs to be re-granted, but this call isn't allowed to prompt for it.")
+            }
             Self::UnknownRoot(id) => write!(f, "No library root \"{id}\""),
             Self::NotFound(what) => write!(f, "Not found: {what}"),
             Self::Unsupported(what) => f.write_str(what),
@@ -137,7 +141,12 @@ pub trait FileAccess {
     /// Lists one level (immediate children only) of a directory; callers recurse via
     /// [`walk_directory`](crate::library_scan::walk_directory). `relative_path` is `None` for the root itself (some
     /// adapters key their root entry by "no path" specifically, so this is not the same as `Some("")`).
-    fn list_directory(&self, root_id: &str, relative_path: Option<&str>, opts: CallOptions) -> impl Future<Output = Result<Vec<DirectoryEntry>, FileAccessError>>;
+    fn list_directory(
+        &self,
+        root_id: &str,
+        relative_path: Option<&str>,
+        opts: CallOptions,
+    ) -> impl Future<Output = Result<Vec<DirectoryEntry>, FileAccessError>>;
 
     fn read_file_bytes(&self, file: &FileRef, opts: CallOptions) -> impl Future<Output = Result<Vec<u8>, FileAccessError>>;
     /// The file's bytes as something read bit by bit, so playback can start before all of them are here. `None`

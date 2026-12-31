@@ -198,9 +198,7 @@ pub fn parse_lrc(content: &str) -> ParsedLyrics {
     // An untimed line mixed in with timed ones (formatLrc's own doc says that is an expected shape) sorts after
     // everything that has a time, so a trailing untimed line stays where it visually belongs; the sort is stable, so
     // several untimed lines keep their relative order. (Treating "no time" as 0 would teleport them to the front.)
-    lines.sort_by(|a, b| {
-        a.time_seconds.unwrap_or(f64::INFINITY).total_cmp(&b.time_seconds.unwrap_or(f64::INFINITY))
-    });
+    lines.sort_by(|a, b| a.time_seconds.unwrap_or(f64::INFINITY).total_cmp(&b.time_seconds.unwrap_or(f64::INFINITY)));
     ParsedLyrics { synced: true, tags, lines }
 }
 
@@ -212,10 +210,7 @@ pub fn shift_lyric_times(lines: &[LyricLine], delta_seconds: f64) -> Vec<LyricLi
         .iter()
         .map(|line| match line.time_seconds {
             None => line.clone(),
-            Some(t) => LyricLine {
-                time_seconds: Some((js_round((t + delta_seconds) * 1000.0) / 1000.0).max(0.0)),
-                ..line.clone()
-            },
+            Some(t) => LyricLine { time_seconds: Some((js_round((t + delta_seconds) * 1000.0) / 1000.0).max(0.0)), ..line.clone() },
         })
         .collect()
 }
@@ -270,11 +265,7 @@ mod tests {
     fn expands_a_line_with_multiple_timestamps_into_one_entry_per_timestamp() {
         assert_eq!(
             parse_lrc("[00:10.00][00:40.00]Chorus line"),
-            ParsedLyrics {
-                synced: true,
-                tags: Tags::new(),
-                lines: vec![line(Some(10.0), "Chorus line"), line(Some(40.0), "Chorus line")],
-            }
+            ParsedLyrics { synced: true, tags: Tags::new(), lines: vec![line(Some(10.0), "Chorus line"), line(Some(40.0), "Chorus line")] }
         );
     }
 
@@ -283,11 +274,7 @@ mod tests {
         let text = ["[01:02]No centiseconds", "[00:01.500]Three digit centiseconds"].join("\n");
         assert_eq!(
             parse_lrc(&text),
-            ParsedLyrics {
-                synced: true,
-                tags: Tags::new(),
-                lines: vec![line(Some(1.5), "Three digit centiseconds"), line(Some(62.0), "No centiseconds")],
-            }
+            ParsedLyrics { synced: true, tags: Tags::new(), lines: vec![line(Some(1.5), "Three digit centiseconds"), line(Some(62.0), "No centiseconds")] }
         );
     }
 
@@ -326,14 +313,7 @@ mod tests {
     #[test]
     fn handles_crlf_line_endings_and_blank_lines() {
         let text = "[00:00.00]Line one\r\n\r\n[00:05.00]Line two\r\n";
-        assert_eq!(
-            parse_lrc(text),
-            ParsedLyrics {
-                synced: true,
-                tags: Tags::new(),
-                lines: vec![line(Some(0.0), "Line one"), line(Some(5.0), "Line two")],
-            }
-        );
+        assert_eq!(parse_lrc(text), ParsedLyrics { synced: true, tags: Tags::new(), lines: vec![line(Some(0.0), "Line one"), line(Some(5.0), "Line two")] });
     }
 
     // ---- parseLrc edge cases the TS tests don't pin (each checked against the JS regexes) ----

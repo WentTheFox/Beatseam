@@ -67,7 +67,13 @@ fn playlist_name(file_name: &str) -> String {
     let lower = file_name.to_lowercase();
     // The lowercased copy can differ in byte length from the original for exotic characters; the extension is ASCII, so
     // measure it on the lowercased text and cut the same number of characters off the original.
-    let strip = if lower.ends_with(".m3u8") { 5 } else if lower.ends_with(".m3u") { 4 } else { 0 };
+    let strip = if lower.ends_with(".m3u8") {
+        5
+    } else if lower.ends_with(".m3u") {
+        4
+    } else {
+        0
+    };
     let keep = file_name.chars().count() - strip;
     file_name.chars().take(keep).collect()
 }
@@ -153,7 +159,17 @@ pub async fn scan_root<F: FileAccess, S: LibraryStore>(
                     // display name shows its filename rather than nothing.
                     let id = missing_track_id(root_id, &resolved_path);
                     track_file_ids.push(id.clone());
-                    put_track(&mut tracks, TrackRecord { file_id: id, root_id: root_id.to_owned(), relative_path: resolved_path, size_bytes: 0, last_modified_ms: 0.0, missing: true });
+                    put_track(
+                        &mut tracks,
+                        TrackRecord {
+                            file_id: id,
+                            root_id: root_id.to_owned(),
+                            relative_path: resolved_path,
+                            size_bytes: 0,
+                            last_modified_ms: 0.0,
+                            missing: true,
+                        },
+                    );
                 }
                 Some(track_file) => {
                     track_file_ids.push(track_file.id.clone());
@@ -202,9 +218,10 @@ pub async fn scan_root<F: FileAccess, S: LibraryStore>(
     let resolved_id_by_path: HashMap<&str, &str> = tracks.iter().map(|t| (t.relative_path.as_str(), t.file_id.as_str())).collect();
     for existing in &existing_tracks {
         if let Some(resolved) = resolved_id_by_path.get(existing.relative_path.as_str())
-            && *resolved != existing.file_id {
-                store.delete_track(&existing.file_id).await?;
-            }
+            && *resolved != existing.file_id
+        {
+            store.delete_track(&existing.file_id).await?;
+        }
     }
 
     Ok(ScanResult { playlists, tracks, unresolved_entries })
@@ -249,7 +266,12 @@ mod tests {
 
     #[test]
     fn ignores_dot_prefixed_directories_entirely_like_syncthings_stversions() {
-        let fa = MemoryFileAccess::new([("Mix.m3u8", "Track A.mp3"), ("Track A.mp3", "a"), (".stversions/Track A.mp3", "old"), (".stversions/Mix.m3u8", "Track A.mp3")]);
+        let fa = MemoryFileAccess::new([
+            ("Mix.m3u8", "Track A.mp3"),
+            ("Track A.mp3", "a"),
+            (".stversions/Track A.mp3", "old"),
+            (".stversions/Mix.m3u8", "Track A.mp3"),
+        ]);
         let store = MemoryLibraryStore::new();
         let result = scan(&fa, &store).unwrap();
         assert!(result.unresolved_entries.is_empty());
@@ -266,13 +288,25 @@ mod tests {
 
         assert_eq!(
             result.unresolved_entries,
-            [UnresolvedEntry { playlist_relative_path: "Mix.m3u8".into(), playlist_name: "Mix".into(), raw_path: "Missing.mp3".into(), resolved_path: "Missing.mp3".into() }]
+            [UnresolvedEntry {
+                playlist_relative_path: "Mix.m3u8".into(),
+                playlist_name: "Mix".into(),
+                raw_path: "Missing.mp3".into(),
+                resolved_path: "Missing.mp3".into()
+            }]
         );
         // Still appears in the playlist (as a placeholder), not silently dropped.
         assert_eq!(result.playlists[0].track_file_ids, ["missing:root-1:Missing.mp3"]);
         assert_eq!(
             store.snapshot_tracks(),
-            [TrackRecord { file_id: "missing:root-1:Missing.mp3".into(), root_id: "root-1".into(), relative_path: "Missing.mp3".into(), size_bytes: 0, last_modified_ms: 0.0, missing: true }]
+            [TrackRecord {
+                file_id: "missing:root-1:Missing.mp3".into(),
+                root_id: "root-1".into(),
+                relative_path: "Missing.mp3".into(),
+                size_bytes: 0,
+                last_modified_ms: 0.0,
+                missing: true
+            }]
         );
     }
 
@@ -306,7 +340,15 @@ mod tests {
         // "not resolved by this scan" the same as "superseded by a different id for the same path".
         let fa = MemoryFileAccess::new([("Loose.mp3", "fake-audio")]);
         let store = MemoryLibraryStore::new();
-        block_on(store.upsert_track(TrackRecord { file_id: "Loose.mp3".into(), root_id: "root-1".into(), relative_path: "Loose.mp3".into(), size_bytes: 12, last_modified_ms: 0.0, missing: false })).unwrap();
+        block_on(store.upsert_track(TrackRecord {
+            file_id: "Loose.mp3".into(),
+            root_id: "root-1".into(),
+            relative_path: "Loose.mp3".into(),
+            size_bytes: 12,
+            last_modified_ms: 0.0,
+            missing: false,
+        }))
+        .unwrap();
         scan(&fa, &store).unwrap();
         assert_eq!(ids(&store), ["Loose.mp3"]);
     }
@@ -422,7 +464,8 @@ mod tests {
     #[test]
     fn describes_unresolved_entries_for_a_notification() {
         assert_eq!(describe_unresolved_entries(&[], "Music"), None);
-        let one = UnresolvedEntry { playlist_relative_path: "M.m3u8".into(), playlist_name: "M".into(), raw_path: "a.mp3".into(), resolved_path: "a.mp3".into() };
+        let one =
+            UnresolvedEntry { playlist_relative_path: "M.m3u8".into(), playlist_name: "M".into(), raw_path: "a.mp3".into(), resolved_path: "a.mp3".into() };
         assert_eq!(describe_unresolved_entries(std::slice::from_ref(&one), "Music"), Some(("1 missing file in \"Music\"".into(), "M: a.mp3".into())));
         let two = UnresolvedEntry { playlist_name: "N".into(), raw_path: "b.mp3".into(), ..one.clone() };
         assert_eq!(describe_unresolved_entries(&[one, two], "Music"), Some(("2 missing files in \"Music\"".into(), "M: a.mp3\nN: b.mp3".into())));
@@ -430,7 +473,9 @@ mod tests {
 
     #[test]
     fn playlist_names_drop_a_trailing_m3u_or_m3u8_extension_in_any_case() {
-        for (file, name) in [("Party Mix.m3u8", "Party Mix"), ("Mix.M3U", "Mix"), ("Mix.m3u8.m3u", "Mix.m3u8"), ("noext", "noext"), ("a.m3u8x", "a.m3u8x"), (".m3u8", "")] {
+        for (file, name) in
+            [("Party Mix.m3u8", "Party Mix"), ("Mix.M3U", "Mix"), ("Mix.m3u8.m3u", "Mix.m3u8"), ("noext", "noext"), ("a.m3u8x", "a.m3u8x"), (".m3u8", "")]
+        {
             assert_eq!(playlist_name(file), name, "{file}");
         }
     }

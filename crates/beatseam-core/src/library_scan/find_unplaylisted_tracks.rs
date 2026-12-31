@@ -8,8 +8,8 @@ use super::error::LibraryError;
 use super::walk::walk_directory;
 use crate::file_access::FileAccess;
 use crate::http::HttpTransport;
-use crate::metadata::{CoverArtResizer, IdleScheduler, MetadataError, MetadataService, MetadataTask, TagReader, scan_library_metadata_queued};
 use crate::library_store::{LibraryStore, StoreError, TrackRecord};
+use crate::metadata::{CoverArtResizer, IdleScheduler, MetadataError, MetadataService, MetadataTask, TagReader, scan_library_metadata_queued};
 use crate::tasks::{TaskOptions, TaskPriority, TaskProgress, TaskQueue};
 
 /// Every track under `root_id` that no current playlist references - the "songs not in a playlist" library-wide view.
@@ -38,7 +38,11 @@ pub async fn find_unplaylisted_tracks<F: FileAccess, S: LibraryStore>(
     let walked = {
         let mut on_walk = |p: super::walk::WalkProgress| {
             if let Some(report) = on_progress.as_mut() {
-                report(TaskProgress { detail: format!("{} files in {} folder{}", p.files_found, p.folders_listed, if p.folders_listed == 1 { "" } else { "s" }), current: 0, total: 0 });
+                report(TaskProgress {
+                    detail: format!("{} files in {} folder{}", p.files_found, p.folders_listed, if p.folders_listed == 1 { "" } else { "s" }),
+                    current: 0,
+                    total: 0,
+                });
             }
         };
         walk_directory(file_access, root_id, None, None, Some(&mut on_walk)).await?
@@ -59,7 +63,11 @@ pub async fn find_unplaylisted_tracks<F: FileAccess, S: LibraryStore>(
     let ghost_ids: HashSet<String> = if files.is_empty() {
         HashSet::new()
     } else {
-        existing_tracks.iter().filter(|t| !t.missing && !referenced.contains(t.file_id.as_str()) && !walked_paths.contains(t.relative_path.as_str())).map(|t| t.file_id.clone()).collect()
+        existing_tracks
+            .iter()
+            .filter(|t| !t.missing && !referenced.contains(t.file_id.as_str()) && !walked_paths.contains(t.relative_path.as_str()))
+            .map(|t| t.file_id.clone())
+            .collect()
     };
     for id in &ghost_ids {
         store.delete_track(id).await?;
@@ -73,7 +81,14 @@ pub async fn find_unplaylisted_tracks<F: FileAccess, S: LibraryStore>(
         if !is_audio_file_name(&file.name) || known.contains(&file.id) {
             continue;
         }
-        let track = TrackRecord { file_id: file.id.clone(), root_id: root_id.to_owned(), relative_path: file.relative_path.clone(), size_bytes: file.size_bytes, last_modified_ms: file.last_modified_ms, missing: false };
+        let track = TrackRecord {
+            file_id: file.id.clone(),
+            root_id: root_id.to_owned(),
+            relative_path: file.relative_path.clone(),
+            size_bytes: file.size_bytes,
+            last_modified_ms: file.last_modified_ms,
+            missing: false,
+        };
         known.insert(track.file_id.clone());
         newly_discovered.push(track);
     }
@@ -132,7 +147,8 @@ where
     R: CoverArtResizer + 'static,
     I: IdleScheduler + 'static,
 {
-    let options = TaskOptions::new(format!("unplaylisted-{root_id}"), format!("Finding songs not in a playlist in \"{root_display_name}\""), TaskPriority::Foreground);
+    let options =
+        TaskOptions::new(format!("unplaylisted-{root_id}"), format!("Finding songs not in a playlist in \"{root_display_name}\""), TaskPriority::Foreground);
     let tracks = queue
         .run_task(options, |context| async move {
             let mut report = |p: TaskProgress| context.report_progress(p);
@@ -163,7 +179,13 @@ mod tests {
     }
 
     fn playlist(refs: &[&str]) -> PlaylistRecord {
-        PlaylistRecord { id: "p1".into(), root_id: "root-1".into(), file_id: "Party Mix.m3u8".into(), name: "Party Mix".into(), track_file_ids: refs.iter().map(|s| s.to_string()).collect() }
+        PlaylistRecord {
+            id: "p1".into(),
+            root_id: "root-1".into(),
+            file_id: "Party Mix.m3u8".into(),
+            name: "Party Mix".into(),
+            track_file_ids: refs.iter().map(|s| s.to_string()).collect(),
+        }
     }
 
     fn run(fa: &MemoryFileAccess, store: &MemoryLibraryStore) -> Vec<String> {
@@ -207,7 +229,15 @@ mod tests {
     #[test]
     fn excludes_a_missing_placeholder_track_even_if_unreferenced() {
         let store = MemoryLibraryStore::new();
-        block_on(store.upsert_track(TrackRecord { file_id: "ghost".into(), root_id: "root-1".into(), relative_path: "Ghost Track.mp3".into(), size_bytes: 0, last_modified_ms: 0.0, missing: true })).unwrap();
+        block_on(store.upsert_track(TrackRecord {
+            file_id: "ghost".into(),
+            root_id: "root-1".into(),
+            relative_path: "Ghost Track.mp3".into(),
+            size_bytes: 0,
+            last_modified_ms: 0.0,
+            missing: true,
+        }))
+        .unwrap();
         assert_eq!(run(&MemoryFileAccess::default(), &store), Vec::<String>::new());
     }
 
@@ -278,12 +308,34 @@ mod tests {
     #[test]
     fn the_store_only_variant_answers_from_the_store_and_changes_nothing() {
         let store = MemoryLibraryStore::new();
-        let track = |id: &str, root: &str, missing: bool| TrackRecord { file_id: id.into(), root_id: root.into(), relative_path: id.into(), size_bytes: 1, last_modified_ms: 0.0, missing };
+        let track = |id: &str, root: &str, missing: bool| TrackRecord {
+            file_id: id.into(),
+            root_id: root.into(),
+            relative_path: id.into(),
+            size_bytes: 1,
+            last_modified_ms: 0.0,
+            missing,
+        };
         block_on(async {
-            for t in [track("in-list.mp3", "r", false), track("loose-1.mp3", "r", false), track("loose-2.mp3", "r", false), track("gone.mp3", "r", true), track("other-root.mp3", "elsewhere", false)] {
+            for t in [
+                track("in-list.mp3", "r", false),
+                track("loose-1.mp3", "r", false),
+                track("loose-2.mp3", "r", false),
+                track("gone.mp3", "r", true),
+                track("other-root.mp3", "elsewhere", false),
+            ] {
                 store.upsert_track(t).await.unwrap();
             }
-            store.upsert_playlist(PlaylistRecord { id: "p".into(), root_id: "r".into(), file_id: "p".into(), name: "p".into(), track_file_ids: vec!["in-list.mp3".into(), "gone.mp3".into()] }).await.unwrap();
+            store
+                .upsert_playlist(PlaylistRecord {
+                    id: "p".into(),
+                    root_id: "r".into(),
+                    file_id: "p".into(),
+                    name: "p".into(),
+                    track_file_ids: vec!["in-list.mp3".into(), "gone.mp3".into()],
+                })
+                .await
+                .unwrap();
         });
         let mut ids: Vec<String> = block_on(find_unplaylisted_tracks_in_store(&store, "r")).unwrap().into_iter().map(|t| t.file_id).collect();
         ids.sort();

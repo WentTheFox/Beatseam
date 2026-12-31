@@ -3,7 +3,9 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use beatseam_core::library_store::{AnalysisResult, LibraryStore, LoopMode, LyricsScope, OpenedPlaylist, PlaybackState, PlaylistRecord, StoreError, TrackRecord};
+use beatseam_core::library_store::{
+    AnalysisResult, LibraryStore, LoopMode, LyricsScope, OpenedPlaylist, PlaybackState, PlaylistRecord, StoreError, TrackRecord,
+};
 use beatseam_core::metadata::{CoverArtBytes, TrackMetadata, encode_base64};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -72,7 +74,11 @@ impl SqliteLibraryStore {
                 connection.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(err)?;
             }
             SCHEMA_VERSION => {}
-            newer => return Err(StoreError(format!("This library database was written by a newer version of Beatseam (schema {newer}); this version understands schema {SCHEMA_VERSION}."))),
+            newer => {
+                return Err(StoreError(format!(
+                    "This library database was written by a newer version of Beatseam (schema {newer}); this version understands schema {SCHEMA_VERSION}."
+                )));
+            }
         }
         Ok(Self { connection: Mutex::new(connection) })
     }
@@ -84,7 +90,14 @@ impl SqliteLibraryStore {
 }
 
 fn track_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrackRecord> {
-    Ok(TrackRecord { file_id: row.get(0)?, root_id: row.get(1)?, relative_path: row.get(2)?, size_bytes: row.get::<_, i64>(3)? as u64, last_modified_ms: row.get(4)?, missing: row.get::<_, i64>(5)? != 0 })
+    Ok(TrackRecord {
+        file_id: row.get(0)?,
+        root_id: row.get(1)?,
+        relative_path: row.get(2)?,
+        size_bytes: row.get::<_, i64>(3)? as u64,
+        last_modified_ms: row.get(4)?,
+        missing: row.get::<_, i64>(5)? != 0,
+    })
 }
 
 fn playlist_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<PlaylistRecord> {
@@ -181,26 +194,51 @@ impl LibraryStore for SqliteLibraryStore {
     }
 
     async fn list_tracks(&self, root_id: &str) -> Result<Vec<TrackRecord>, StoreError> {
-        self.with(|c| c.prepare_cached("SELECT file_id, root_id, relative_path, size_bytes, last_modified_ms, missing FROM tracks WHERE root_id = ?1 ORDER BY rowid")?.query_map([root_id], track_from)?.collect())
+        self.with(|c| {
+            c.prepare_cached("SELECT file_id, root_id, relative_path, size_bytes, last_modified_ms, missing FROM tracks WHERE root_id = ?1 ORDER BY rowid")?
+                .query_map([root_id], track_from)?
+                .collect()
+        })
     }
 
     async fn list_playlists(&self, root_id: &str) -> Result<Vec<PlaylistRecord>, StoreError> {
-        self.with(|c| c.prepare_cached("SELECT id, root_id, file_id, name, track_file_ids FROM playlists WHERE root_id = ?1 ORDER BY rowid")?.query_map([root_id], playlist_from)?.collect())
+        self.with(|c| {
+            c.prepare_cached("SELECT id, root_id, file_id, name, track_file_ids FROM playlists WHERE root_id = ?1 ORDER BY rowid")?
+                .query_map([root_id], playlist_from)?
+                .collect()
+        })
     }
 
     async fn list_all_tracks(&self) -> Result<Vec<TrackRecord>, StoreError> {
-        self.with(|c| c.prepare_cached("SELECT file_id, root_id, relative_path, size_bytes, last_modified_ms, missing FROM tracks ORDER BY rowid")?.query_map([], track_from)?.collect())
+        self.with(|c| {
+            c.prepare_cached("SELECT file_id, root_id, relative_path, size_bytes, last_modified_ms, missing FROM tracks ORDER BY rowid")?
+                .query_map([], track_from)?
+                .collect()
+        })
     }
 
     async fn list_all_playlists(&self) -> Result<Vec<PlaylistRecord>, StoreError> {
-        self.with(|c| c.prepare_cached("SELECT id, root_id, file_id, name, track_file_ids FROM playlists ORDER BY rowid")?.query_map([], playlist_from)?.collect())
+        self.with(|c| {
+            c.prepare_cached("SELECT id, root_id, file_id, name, track_file_ids FROM playlists ORDER BY rowid")?.query_map([], playlist_from)?.collect()
+        })
     }
 
     async fn get_analysis(&self, file_id: &str) -> Result<Option<AnalysisResult>, StoreError> {
         self.with(|c| {
-            c.query_row("SELECT file_id, normalization_gain, analyzed_at_ms, size_bytes, last_modified_ms, algorithm_version FROM analysis WHERE file_id = ?1", [file_id], |row| {
-                Ok(AnalysisResult { file_id: row.get(0)?, normalization_gain: row.get(1)?, analyzed_at_ms: row.get(2)?, size_bytes: row.get::<_, i64>(3)? as u64, last_modified_ms: row.get(4)?, algorithm_version: row.get::<_, i64>(5)? as u32 })
-            })
+            c.query_row(
+                "SELECT file_id, normalization_gain, analyzed_at_ms, size_bytes, last_modified_ms, algorithm_version FROM analysis WHERE file_id = ?1",
+                [file_id],
+                |row| {
+                    Ok(AnalysisResult {
+                        file_id: row.get(0)?,
+                        normalization_gain: row.get(1)?,
+                        analyzed_at_ms: row.get(2)?,
+                        size_bytes: row.get::<_, i64>(3)? as u64,
+                        last_modified_ms: row.get(4)?,
+                        algorithm_version: row.get::<_, i64>(5)? as u32,
+                    })
+                },
+            )
             .optional()
         })
     }
@@ -261,7 +299,9 @@ impl LibraryStore for SqliteLibraryStore {
 
     async fn put_cover_art(&self, file_id: &str, art: Option<CoverArtBytes>) -> Result<(), StoreError> {
         self.with(|c| match art {
-            Some(art) => c.execute("INSERT OR REPLACE INTO cover_art (file_id, mime_type, data) VALUES (?1, ?2, ?3)", params![file_id, art.mime_type, art.data]).map(drop),
+            Some(art) => c
+                .execute("INSERT OR REPLACE INTO cover_art (file_id, mime_type, data) VALUES (?1, ?2, ?3)", params![file_id, art.mime_type, art.data])
+                .map(drop),
             None => c.execute("DELETE FROM cover_art WHERE file_id = ?1", [file_id]).map(drop),
         })
     }
@@ -277,11 +317,17 @@ impl LibraryStore for SqliteLibraryStore {
     }
 
     async fn get_lyrics_scopes(&self) -> Result<Vec<LyricsScope>, StoreError> {
-        self.with(|c| c.prepare_cached("SELECT root_id, relative_path FROM lyrics_scopes ORDER BY rowid")?.query_map([], |row| Ok(LyricsScope { root_id: row.get(0)?, relative_path: row.get(1)? }))?.collect())
+        self.with(|c| {
+            c.prepare_cached("SELECT root_id, relative_path FROM lyrics_scopes ORDER BY rowid")?
+                .query_map([], |row| Ok(LyricsScope { root_id: row.get(0)?, relative_path: row.get(1)? }))?
+                .collect()
+        })
     }
 
     async fn add_lyrics_scope(&self, scope: LyricsScope) -> Result<(), StoreError> {
-        self.with(|c| c.execute("INSERT OR IGNORE INTO lyrics_scopes (root_id, relative_path) VALUES (?1, ?2)", params![scope.root_id, scope.relative_path]).map(drop))
+        self.with(|c| {
+            c.execute("INSERT OR IGNORE INTO lyrics_scopes (root_id, relative_path) VALUES (?1, ?2)", params![scope.root_id, scope.relative_path]).map(drop)
+        })
     }
 
     async fn remove_lyrics_scope(&self, root_id: &str, relative_path: &str) -> Result<(), StoreError> {
@@ -316,11 +362,24 @@ mod tests {
     use super::*;
 
     fn track(id: &str, root: &str, size: u64) -> TrackRecord {
-        TrackRecord { file_id: id.into(), root_id: root.into(), relative_path: format!("Music/{id}.mp3"), size_bytes: size, last_modified_ms: 1_700_000_000_123.5, missing: false }
+        TrackRecord {
+            file_id: id.into(),
+            root_id: root.into(),
+            relative_path: format!("Music/{id}.mp3"),
+            size_bytes: size,
+            last_modified_ms: 1_700_000_000_123.5,
+            missing: false,
+        }
     }
 
     fn playlist(id: &str, root: &str, ids: &[&str]) -> PlaylistRecord {
-        PlaylistRecord { id: id.into(), root_id: root.into(), file_id: id.into(), name: format!("Mix {id}"), track_file_ids: ids.iter().map(|s| s.to_string()).collect() }
+        PlaylistRecord {
+            id: id.into(),
+            root_id: root.into(),
+            file_id: id.into(),
+            name: format!("Mix {id}"),
+            track_file_ids: ids.iter().map(|s| s.to_string()).collect(),
+        }
     }
 
     fn state() -> PlaybackState {
@@ -348,7 +407,10 @@ mod tests {
         store.upsert_track(track("x", "r2", 1)).await.unwrap();
         store.upsert_track(TrackRecord { missing: true, ..track("a", "r1", 99) }).await.unwrap();
         let listed = store.list_tracks("r1").await.unwrap();
-        assert_eq!(listed.iter().map(|t| (t.file_id.as_str(), t.size_bytes, t.missing)).collect::<Vec<_>>(), [("a", 99, true), ("b", 1, false), ("c", 1, false)]);
+        assert_eq!(
+            listed.iter().map(|t| (t.file_id.as_str(), t.size_bytes, t.missing)).collect::<Vec<_>>(),
+            [("a", 99, true), ("b", 1, false), ("c", 1, false)]
+        );
         assert_eq!(listed[1].last_modified_ms, 1_700_000_000_123.5);
         assert_eq!(store.list_all_tracks().await.unwrap().len(), 4);
         store.delete_track("b").await.unwrap();
@@ -368,12 +430,39 @@ mod tests {
 
         // Analysis and metadata round trip every field, including optional ones.
         assert_eq!(store.get_analysis("a").await.unwrap(), None);
-        let analysis = AnalysisResult { file_id: "a".into(), normalization_gain: 0.8123, analyzed_at_ms: 5.5, size_bytes: 99, last_modified_ms: 1.5, algorithm_version: 2 };
+        let analysis = AnalysisResult {
+            file_id: "a".into(),
+            normalization_gain: 0.8123,
+            analyzed_at_ms: 5.5,
+            size_bytes: 99,
+            last_modified_ms: 1.5,
+            algorithm_version: 2,
+        };
         store.put_analysis(analysis.clone()).await.unwrap();
         store.put_analysis(AnalysisResult { normalization_gain: 0.9, ..analysis.clone() }).await.unwrap();
         assert_eq!(store.get_analysis("a").await.unwrap().map(|a| a.normalization_gain), Some(0.9));
-        let full = TrackMetadata { file_id: "a".into(), title: Some("T \"quoted\" é".into()), artists: vec!["A".into(), "B".into()], album: Some("Alb".into()), duration_seconds: Some(200.25), size_bytes: 99, last_modified_ms: 1.5, parser_version: 6, content_hash: Some("abc".into()) };
-        let bare = TrackMetadata { file_id: "b".into(), title: None, artists: vec![], album: None, duration_seconds: None, size_bytes: 1, last_modified_ms: 2.0, parser_version: 6, content_hash: None };
+        let full = TrackMetadata {
+            file_id: "a".into(),
+            title: Some("T \"quoted\" é".into()),
+            artists: vec!["A".into(), "B".into()],
+            album: Some("Alb".into()),
+            duration_seconds: Some(200.25),
+            size_bytes: 99,
+            last_modified_ms: 1.5,
+            parser_version: 6,
+            content_hash: Some("abc".into()),
+        };
+        let bare = TrackMetadata {
+            file_id: "b".into(),
+            title: None,
+            artists: vec![],
+            album: None,
+            duration_seconds: None,
+            size_bytes: 1,
+            last_modified_ms: 2.0,
+            parser_version: 6,
+            content_hash: None,
+        };
         store.put_metadata(full.clone()).await.unwrap();
         store.put_metadata(bare.clone()).await.unwrap();
         assert_eq!(store.get_metadata("a").await.unwrap(), Some(full));
@@ -467,9 +556,17 @@ mod tests {
     #[test]
     fn a_playback_state_written_by_an_older_or_newer_build_still_reads() {
         let store = SqliteLibraryStore::in_memory().unwrap();
-        store.with(|c| c.execute("INSERT INTO playback_state (id, json) VALUES (1, ?1)", [r#"{"playlistId":"p","currentTrackFileId":"t","somethingNew":42}"#]).map(drop)).unwrap();
+        store
+            .with(|c| {
+                c.execute("INSERT INTO playback_state (id, json) VALUES (1, ?1)", [r#"{"playlistId":"p","currentTrackFileId":"t","somethingNew":42}"#])
+                    .map(drop)
+            })
+            .unwrap();
         let read = block_on(store.get_playback_state()).unwrap().unwrap();
-        assert_eq!((read.playlist_id.as_deref(), read.volume, read.opened_playlist_id, read.loop_mode), (Some("p"), 0.25, OpenedPlaylist::Unset, LoopMode::Off));
+        assert_eq!(
+            (read.playlist_id.as_deref(), read.volume, read.opened_playlist_id, read.loop_mode),
+            (Some("p"), 0.25, OpenedPlaylist::Unset, LoopMode::Off)
+        );
         store.with(|c| c.execute("UPDATE playback_state SET json = 'not json'", []).map(drop)).unwrap();
         assert_eq!(block_on(store.get_playback_state()).unwrap(), None, "unreadable state means none, not a crash");
     }

@@ -392,8 +392,10 @@ impl<E: AudioEngine + 'static> TrackPlayer<E> {
         // scaled by its own normalization gain (without it the automation's first sample jumps straight to the raw start of
         // the curve instead of continuing from wherever the gain actually was, an audible volume jump right as the fade
         // begins); both are scaled by the master volume, like every other gain applied to a source.
-        let outgoing: Vec<f64> = sample_equal_power_gain_curve(GAIN_CURVE_SAMPLE_COUNT, true, plan.fade_duration_seconds).iter().map(|v| v * current_gain * master_volume).collect();
-        let incoming: Vec<f64> = sample_equal_power_gain_curve(GAIN_CURVE_SAMPLE_COUNT, false, plan.fade_duration_seconds).iter().map(|v| v * next_gain * master_volume).collect();
+        let outgoing: Vec<f64> =
+            sample_equal_power_gain_curve(GAIN_CURVE_SAMPLE_COUNT, true, plan.fade_duration_seconds).iter().map(|v| v * current_gain * master_volume).collect();
+        let incoming: Vec<f64> =
+            sample_equal_power_gain_curve(GAIN_CURVE_SAMPLE_COUNT, false, plan.fade_duration_seconds).iter().map(|v| v * next_gain * master_volume).collect();
 
         old_source.ramp_gain_curve(&outgoing, fade_when, plan.fade_duration_seconds)?;
         old_source.stop(Some(fade_when + plan.fade_duration_seconds + STOP_TAIL_SECONDS));
@@ -402,7 +404,11 @@ impl<E: AudioEngine + 'static> TrackPlayer<E> {
         let incoming_source = Rc::new(self.inner.engine.create_source(&next, Some(self.ended_callback(&id_cell))));
         *id_cell.borrow_mut() = Some(incoming_source.id().to_owned());
         incoming_source.set_gain(0.0);
-        let scheduled = self.inner.engine.schedule_start(&incoming_source, fade_when, plan.incoming_start_seconds).and_then(|()| incoming_source.ramp_gain_curve(&incoming, fade_when, plan.fade_duration_seconds));
+        let scheduled = self
+            .inner
+            .engine
+            .schedule_start(&incoming_source, fade_when, plan.incoming_start_seconds)
+            .and_then(|()| incoming_source.ramp_gain_curve(&incoming, fade_when, plan.fade_duration_seconds));
         if let Err(error) = scheduled {
             // Best-effort cleanup - don't leave an orphaned, already-started incoming source with nothing tracking it.
             incoming_source.stop(None);
@@ -960,7 +966,10 @@ mod tests {
             let engine = Rc::new(FakeEngine::default());
             let (ended, completed) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
             let (e, c) = (ended.clone(), completed.clone());
-            let player = TrackPlayer::new(engine.clone(), TrackPlayerCallbacks { on_ended: Some(Rc::new(move || e.set(e.get() + 1))), on_crossfade_completed: Some(Rc::new(move || c.set(c.get() + 1))) });
+            let player = TrackPlayer::new(
+                engine.clone(),
+                TrackPlayerCallbacks { on_ended: Some(Rc::new(move || e.set(e.get() + 1))), on_crossfade_completed: Some(Rc::new(move || c.set(c.get() + 1))) },
+            );
             block_on(player.load(&file())).unwrap();
             player.play();
             engine.set_clock(5.0);
@@ -969,7 +978,13 @@ mod tests {
             engine.set_clock(6.0);
             assert_eq!(
                 player.get_state(),
-                TrackPlayerState { status: TrackPlayerStatus::Playing, is_audible: true, position_seconds: 6.0, duration_seconds: 10.0, pending_incoming: Some(PendingIncoming { position_seconds: 2.0, duration_seconds: 20.0, fade_duration_seconds: 3.0 }) }
+                TrackPlayerState {
+                    status: TrackPlayerStatus::Playing,
+                    is_audible: true,
+                    position_seconds: 6.0,
+                    duration_seconds: 10.0,
+                    pending_incoming: Some(PendingIncoming { position_seconds: 2.0, duration_seconds: 20.0, fade_duration_seconds: 3.0 })
+                }
             );
             assert_eq!((ended.get(), completed.get()), (0, 0));
 

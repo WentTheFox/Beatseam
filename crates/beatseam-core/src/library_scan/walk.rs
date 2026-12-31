@@ -127,7 +127,12 @@ mod tests {
 
     impl Tracking {
         fn new(paths: &[String]) -> Self {
-            Self { inner: MemoryFileAccess::new(paths.iter().map(|p| (p.as_str(), "x"))), in_flight: Cell::new(0), max_in_flight: Cell::new(0), calls: Cell::new(0) }
+            Self {
+                inner: MemoryFileAccess::new(paths.iter().map(|p| (p.as_str(), "x"))),
+                in_flight: Cell::new(0),
+                max_in_flight: Cell::new(0),
+                calls: Cell::new(0),
+            }
         }
     }
 

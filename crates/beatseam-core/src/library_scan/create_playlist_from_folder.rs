@@ -44,7 +44,12 @@ pub struct PlaylistCandidateTrack {
 /// in the folder shouldn't get "included" in a new one built from it). A file whose tags fail to read (corrupt,
 /// unsupported, or unreadable) still gets included, just with no title/artist/album - falling back to its filename for
 /// sorting/display is the caller's job (see [`sort_playlist_candidates`]), not a reason to drop it from the playlist.
-pub async fn find_playlist_candidate_tracks<F: FileAccess, T: TagReader>(file_access: &F, root_id: &str, folder_relative_path: &str, tag_reader: &T) -> Result<Vec<PlaylistCandidateTrack>, LibraryError> {
+pub async fn find_playlist_candidate_tracks<F: FileAccess, T: TagReader>(
+    file_access: &F,
+    root_id: &str,
+    folder_relative_path: &str,
+    tag_reader: &T,
+) -> Result<Vec<PlaylistCandidateTrack>, LibraryError> {
     let walked = walk_directory(file_access, root_id, Some(folder_relative_path), None, None).await?;
     let mut candidates = Vec::new();
     for file in walked.files.into_iter().filter(|f| is_audio_file_name(&f.name) && !has_extension(&f.name, &PLAYLIST_EXTENSIONS)) {
@@ -53,12 +58,9 @@ pub async fn find_playlist_candidate_tracks<F: FileAccess, T: TagReader>(file_ac
             Err(_) => None,
         };
         candidates.push(match tags {
-            Some(tags) => PlaylistCandidateTrack {
-                title: tags.title,
-                artist: (!tags.artists.is_empty()).then(|| tags.artists.join(", ")),
-                album: tags.album,
-                file,
-            },
+            Some(tags) => {
+                PlaylistCandidateTrack { title: tags.title, artist: (!tags.artists.is_empty()).then(|| tags.artists.join(", ")), album: tags.album, file }
+            }
             None => PlaylistCandidateTrack { file, title: None, artist: None, album: None },
         });
     }
@@ -101,7 +103,13 @@ fn sanitize_file_name(name: &str) -> String {
 /// relative path. Deliberately doesn't touch the library store itself: the caller should rescan the root afterwards, so
 /// the new playlist goes through the exact same ingestion path as any other externally-added `.m3u8` rather than
 /// needing its own parallel logic.
-pub async fn write_playlist_file<F: FileAccess>(file_access: &F, root_id: &str, folder_relative_path: &str, name: &str, tracks: &[PlaylistCandidateTrack]) -> Result<String, LibraryError> {
+pub async fn write_playlist_file<F: FileAccess>(
+    file_access: &F,
+    root_id: &str,
+    folder_relative_path: &str,
+    name: &str,
+    tracks: &[PlaylistCandidateTrack],
+) -> Result<String, LibraryError> {
     let file_name = format!("{}.m3u8", sanitize_file_name(name));
     let relative_path = if folder_relative_path.is_empty() { file_name } else { format!("{folder_relative_path}/{file_name}") };
     let folder_prefix = if folder_relative_path.is_empty() { String::new() } else { format!("{folder_relative_path}/") };
@@ -128,7 +136,12 @@ mod tests {
 
     fn track(path: &str) -> PlaylistCandidateTrack {
         let name = path.rsplit('/').next().unwrap();
-        PlaylistCandidateTrack { file: FileRef { id: path.into(), name: name.into(), relative_path: path.into(), size_bytes: 0, last_modified_ms: 0.0 }, title: None, artist: None, album: None }
+        PlaylistCandidateTrack {
+            file: FileRef { id: path.into(), name: name.into(), relative_path: path.into(), size_bytes: 0, last_modified_ms: 0.0 },
+            title: None,
+            artist: None,
+            album: None,
+        }
     }
 
     fn titled(path: &str, title: &str) -> PlaylistCandidateTrack {
@@ -163,7 +176,10 @@ mod tests {
     #[test]
     fn sorts_by_artist_with_untagged_tracks_first() {
         let with_artist = PlaylistCandidateTrack { artist: Some("Zeta".into()), ..track("withArtist.mp3") };
-        assert_eq!(paths(&sort_playlist_candidates(&[with_artist, track("untagged.mp3")], PlaylistSortCriterion::Artist, PlaylistSortOrder::Asc)), ["untagged.mp3", "withArtist.mp3"]);
+        assert_eq!(
+            paths(&sort_playlist_candidates(&[with_artist, track("untagged.mp3")], PlaylistSortCriterion::Artist, PlaylistSortOrder::Asc)),
+            ["untagged.mp3", "withArtist.mp3"]
+        );
     }
 
     #[test]
@@ -186,7 +202,14 @@ mod tests {
     #[test]
     fn writes_into_a_nested_folder_stripping_that_folder_prefix_from_each_track_path() {
         let fa = MemoryFileAccess::default();
-        let written = block_on(write_playlist_file(&fa, "root-1", "Music/Album", "Album Mix", &[track("Music/Album/Track A.mp3"), track("Music/Album/Disc2/Track B.mp3")])).unwrap();
+        let written = block_on(write_playlist_file(
+            &fa,
+            "root-1",
+            "Music/Album",
+            "Album Mix",
+            &[track("Music/Album/Track A.mp3"), track("Music/Album/Disc2/Track B.mp3")],
+        ))
+        .unwrap();
         assert_eq!(written, "Music/Album/Album Mix.m3u8");
         let raw: Vec<String> = parse_m3u8(&fa.contents()[written.as_str()]).into_iter().map(|e| e.raw_path).collect();
         assert_eq!(raw, ["Track A.mp3", "Disc2/Track B.mp3"]);
@@ -201,8 +224,21 @@ mod tests {
 
     #[test]
     fn finds_audio_files_recursively_reads_their_tags_and_keeps_untaggable_ones() {
-        let fa = MemoryFileAccess::new([("Album/one.mp3", "TAGGED"), ("Album/Disc2/two.flac", "BROKEN"), ("Album/mix.m3u8", "x"), ("Album/cover.jpg", "x"), ("Other/three.mp3", "TAGGED")]);
-        let reader = |bytes: &[u8]| (bytes == b"TAGGED").then(|| ParsedTags { title: Some("T".into()), artists: vec!["A".into(), "B".into()], album: Some("Al".into()), cover_art: None });
+        let fa = MemoryFileAccess::new([
+            ("Album/one.mp3", "TAGGED"),
+            ("Album/Disc2/two.flac", "BROKEN"),
+            ("Album/mix.m3u8", "x"),
+            ("Album/cover.jpg", "x"),
+            ("Other/three.mp3", "TAGGED"),
+        ]);
+        let reader = |bytes: &[u8]| {
+            (bytes == b"TAGGED").then(|| ParsedTags {
+                title: Some("T".into()),
+                artists: vec!["A".into(), "B".into()],
+                album: Some("Al".into()),
+                cover_art: None,
+            })
+        };
         let mut found = block_on(find_playlist_candidate_tracks(&fa, "r", "Album", &reader)).unwrap();
         found.sort_by(|a, b| a.file.relative_path.cmp(&b.file.relative_path));
         assert_eq!(paths(&found), ["Album/Disc2/two.flac", "Album/one.mp3"]);

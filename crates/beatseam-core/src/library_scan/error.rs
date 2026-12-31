@@ -13,7 +13,9 @@ pub enum LibraryError {
     Store(StoreError),
     /// A playlist's `file_id` no longer matches any `.m3u8` actually found under its root - it was moved or deleted
     /// since the last scan.
-    PlaylistFileNotFound { playlist_name: String },
+    PlaylistFileNotFound {
+        playlist_name: String,
+    },
     /// A playlist move was asked to move zero tracks, or to anchor a track on itself, or its anchor is gone.
     InvalidPlaylistMove(String),
 }
@@ -24,7 +26,9 @@ impl fmt::Display for LibraryError {
             Self::Cancelled => f.write_str("Scan cancelled"),
             Self::FileAccess(e) => e.fmt(f),
             Self::Store(e) => e.fmt(f),
-            Self::PlaylistFileNotFound { playlist_name } => write!(f, "Could not find the playlist file for \"{playlist_name}\" - it may have been moved, renamed, or deleted since the last scan."),
+            Self::PlaylistFileNotFound { playlist_name } => {
+                write!(f, "Could not find the playlist file for \"{playlist_name}\" - it may have been moved, renamed, or deleted since the last scan.")
+            }
             Self::InvalidPlaylistMove(message) => f.write_str(message),
         }
     }

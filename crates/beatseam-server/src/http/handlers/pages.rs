@@ -56,15 +56,11 @@ async fn account_js() -> Response {
 
 fn is_account_path(path: &str) -> bool {
     let trimmed = path.trim_end_matches('/');
-    matches!(trimmed, "/login" | "/setup" | "/enroll" | "/device" | "/account")
-        || path.starts_with("/account-assets/")
+    matches!(trimmed, "/login" | "/setup" | "/enroll" | "/device" | "/account") || path.starts_with("/account-assets/")
 }
 
 /// Serves the built web app from `BEATSEAM_WEB_DIST`, falling back to `index.html` for client-side routes.
-pub async fn serve_web_app(
-    config: laravel::config::Section<crate::config::BeatseamConfig>,
-    request: Request,
-) -> Response {
+pub async fn serve_web_app(config: laravel::config::Section<crate::config::BeatseamConfig>, request: Request) -> Response {
     let path = request.path().to_owned();
     if path.starts_with("/api/") || path.starts_with("/library/") || is_account_path(&path) {
         return StatusCode::NOT_FOUND.into_response();
@@ -75,9 +71,7 @@ pub async fn serve_web_app(
     let web_dist = std::path::PathBuf::from(web_dist);
     let relative = path.trim_start_matches('/');
     let safe = !relative.is_empty()
-        && std::path::Path::new(relative)
-            .components()
-            .all(|component| matches!(component, std::path::Component::Normal(_)))
+        && std::path::Path::new(relative).components().all(|component| matches!(component, std::path::Component::Normal(_)))
         && !relative.contains('\\');
     if safe {
         let file = web_dist.join(relative);

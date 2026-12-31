@@ -11,9 +11,13 @@ pub fn NowPlaying(model: RwSignal<AppViewModel>) -> impl IntoView {
     let header = part(model, |m| m.now_playing.as_ref().map(|n| (n.header_title, n.back.clone())));
     let titles = part(model, |m| m.now_playing.as_ref().map(|n| (n.title.clone(), n.up_next_title.clone(), n.is_loading)));
     let art = part(model, |m| m.now_playing.as_ref().map(|n| (n.art.current_art_uri.clone(), n.art.current_turns_per_second > 0.0)));
-    let position = part(model, |m| m.now_playing.as_ref().map(|n| (n.position_seconds, n.duration_seconds, n.position_label.clone(), n.duration_label.clone(), n.seek_enabled)));
+    let position = part(model, |m| {
+        m.now_playing.as_ref().map(|n| (n.position_seconds, n.duration_seconds, n.position_label.clone(), n.duration_label.clone(), n.seek_enabled))
+    });
     let controls = part(model, |m| m.now_playing.as_ref().map(|n| n.controls.clone()));
-    let lines = part(model, |m| m.now_playing.as_ref().and_then(|n| n.lyrics.as_ref().filter(|_| n.lyrics_enabled)).map(|l| (l.lines.clone(), l.placeholder, l.error.clone())));
+    let lines = part(model, |m| {
+        m.now_playing.as_ref().and_then(|n| n.lyrics.as_ref().filter(|_| n.lyrics_enabled)).map(|l| (l.lines.clone(), l.placeholder, l.error.clone()))
+    });
 
     view! {
         <section class="pane now-playing" aria-label="Now playing">

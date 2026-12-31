@@ -29,15 +29,7 @@ fn render_onboarding_screen<H: UiHost + 'static>(
     address_input: &Entity<TextInput>,
 ) -> AnyElement {
     let mut card: Vec<AnyElement> = Vec::new();
-    card.push(
-        div()
-            
-            .text_size(px(18.0))
-            .line_height(px(24.0))
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .child(model.card_title)
-            .into_any_element(),
-    );
+    card.push(div().text_size(px(18.0)).line_height(px(24.0)).font_weight(gpui::FontWeight::SEMIBOLD).child(model.card_title).into_any_element());
     if let Some(setup) = &model.setup_required {
         card.push(body_text(setup.hint, palette.text_alpha(0.75)));
         card.push(button(
@@ -55,16 +47,7 @@ fn render_onboarding_screen<H: UiHost + 'static>(
         card.push(render_sign_in_form(sign_in, palette, weak, address_input));
     }
     if let Some(link) = &model.create_account_link {
-        card.push(button(
-            weak,
-            "onboarding-create-link",
-            &link.label,
-            None,
-            Some(link.action.clone()),
-            link.enabled,
-            palette,
-            false,
-        ));
+        card.push(button(weak, "onboarding-create-link", &link.label, None, Some(link.action.clone()), link.enabled, palette, false));
     }
 
     div()
@@ -92,7 +75,6 @@ fn render_onboarding_screen<H: UiHost + 'static>(
                         .child(icon_element(Icon::MusicNote, palette.accent, 36.0))
                         .child(
                             div()
-                                
                                 .text_size(px(beatseam_viewmodel::tokens::font::XXL))
                                 .line_height(px(beatseam_viewmodel::tokens::line_height::DISPLAY))
                                 .font_weight(gpui::FontWeight::BOLD)
@@ -113,21 +95,16 @@ fn render_onboarding_screen<H: UiHost + 'static>(
                         .bg(palette.surface)
                         .children(card),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .justify_center()
-                        .child(button(
-                            weak,
-                            "onboarding-local",
-                            &model.use_local_folders.label,
-                            None,
-                            Some(model.use_local_folders.action.clone()),
-                            model.use_local_folders.enabled,
-                            palette,
-                            false,
-                        )),
-                )
+                .child(div().flex().justify_center().child(button(
+                    weak,
+                    "onboarding-local",
+                    &model.use_local_folders.label,
+                    None,
+                    Some(model.use_local_folders.action.clone()),
+                    model.use_local_folders.enabled,
+                    palette,
+                    false,
+                )))
                 .child(div().text_center().text_color(palette.text_alpha(0.55)).text_size(px(12.0)).child(model.footnote)),
         )
         .into_any_element()

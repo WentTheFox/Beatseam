@@ -46,12 +46,27 @@ pub struct UserSettingDto {
 #[serde(tag = "entity", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum SyncChangeDto {
     /// A library track, with its tags, analysis and flags.
-    Track { id: String, track: Option<TrackDto> },
+    Track {
+        id: String,
+        track: Option<TrackDto>,
+    },
     /// A shared (m3u8-backed) library playlist.
-    Playlist { id: String, playlist: Option<PlaylistDto> },
-    UserPlaylist { id: String, user_playlist: Option<UserPlaylistDto> },
-    PlaybackState { id: String, playback_state: Option<PlaybackStateDto> },
-    Setting { id: String, setting: Option<UserSettingDto> },
+    Playlist {
+        id: String,
+        playlist: Option<PlaylistDto>,
+    },
+    UserPlaylist {
+        id: String,
+        user_playlist: Option<UserPlaylistDto>,
+    },
+    PlaybackState {
+        id: String,
+        playback_state: Option<PlaybackStateDto>,
+    },
+    Setting {
+        id: String,
+        setting: Option<UserSettingDto>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

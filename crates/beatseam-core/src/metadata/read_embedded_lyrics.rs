@@ -20,7 +20,10 @@ fn byte(bytes: &[u8], i: usize) -> u8 {
 }
 
 fn synchsafe(bytes: &[u8], at: usize) -> u64 {
-    u64::from(byte(bytes, at) & 0x7f) << 21 | u64::from(byte(bytes, at + 1) & 0x7f) << 14 | u64::from(byte(bytes, at + 2) & 0x7f) << 7 | u64::from(byte(bytes, at + 3) & 0x7f)
+    u64::from(byte(bytes, at) & 0x7f) << 21
+        | u64::from(byte(bytes, at + 1) & 0x7f) << 14
+        | u64::from(byte(bytes, at + 2) & 0x7f) << 7
+        | u64::from(byte(bytes, at + 3) & 0x7f)
 }
 
 fn uint32(bytes: &[u8], at: usize) -> u64 {
@@ -34,7 +37,12 @@ fn utf16(bytes: &[u8], big_endian_default: bool) -> String {
     } else if bytes.len() >= 2 && bytes[0] == 0xfe && bytes[1] == 0xff {
         (big_endian, start) = (true, 2);
     }
-    let units: Vec<u16> = bytes[start..].as_chunks::<2>().0.iter().map(|p| if big_endian { u16::from_be_bytes([p[0], p[1]]) } else { u16::from_le_bytes([p[0], p[1]]) }).collect();
+    let units: Vec<u16> = bytes[start..]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|p| if big_endian { u16::from_be_bytes([p[0], p[1]]) } else { u16::from_le_bytes([p[0], p[1]]) })
+        .collect();
     String::from_utf16_lossy(&units)
 }
 
@@ -43,7 +51,15 @@ fn utf8(bytes: &[u8]) -> String {
     let mut i = 0;
     while i < bytes.len() {
         let b = bytes[i];
-        let extra = if b >= 0xf0 { 3 } else if b >= 0xe0 { 2 } else if b >= 0xc0 { 1 } else { 0 };
+        let extra = if b >= 0xf0 {
+            3
+        } else if b >= 0xe0 {
+            2
+        } else if b >= 0xc0 {
+            1
+        } else {
+            0
+        };
         let mut code = if extra == 0 { u32::from(b) } else { u32::from(b) & (0x3f >> extra) };
         for k in 1..=extra {
             code = (code << 6) | (u32::from(byte(bytes, i + k)) & 0x3f);

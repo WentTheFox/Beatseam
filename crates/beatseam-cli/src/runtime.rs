@@ -43,8 +43,7 @@ impl CliRuntime {
         self.now_ms.set(now_ms);
         let due: Vec<Waker> = {
             let mut timers = self.timers.borrow_mut();
-            let (due, later): (Vec<_>, Vec<_>) =
-                timers.drain(..).partition(|(at, _)| *at <= now_ms);
+            let (due, later): (Vec<_>, Vec<_>) = timers.drain(..).partition(|(at, _)| *at <= now_ms);
             *timers = later;
             due.into_iter().map(|(_, waker)| waker).collect()
         };
@@ -66,13 +65,7 @@ impl CliRuntime {
                         break;
                     }
                     if tasks[i].woken.0.swap(false, Ordering::SeqCst) {
-                        Some((
-                            std::mem::replace(
-                                &mut tasks[i].future,
-                                Box::pin(std::future::pending()),
-                            ),
-                            tasks[i].woken.clone(),
-                        ))
+                        Some((std::mem::replace(&mut tasks[i].future, Box::pin(std::future::pending())), tasks[i].woken.clone()))
                     } else {
                         None
                     }
@@ -80,8 +73,7 @@ impl CliRuntime {
                 if let Some((mut future, flag)) = task {
                     polled = true;
                     let waker = Waker::from(flag);
-                    let done =
-                        future.as_mut().poll(&mut Context::from_waker(&waker)) == Poll::Ready(());
+                    let done = future.as_mut().poll(&mut Context::from_waker(&waker)) == Poll::Ready(());
                     let mut tasks = self.tasks.borrow_mut();
                     if !done {
                         tasks[i].future = future;
@@ -89,9 +81,7 @@ impl CliRuntime {
                 }
                 i += 1;
             }
-            self.tasks
-                .borrow_mut()
-                .retain(|t| t.woken.0.load(Ordering::SeqCst) || !is_finished(t));
+            self.tasks.borrow_mut().retain(|t| t.woken.0.load(Ordering::SeqCst) || !is_finished(t));
             if !polled {
                 return;
             }
@@ -108,20 +98,13 @@ fn is_finished(_task: &Task) -> bool {
 
 impl Runtime for CliRuntime {
     fn spawn(&self, future: Pin<Box<dyn Future<Output = ()>>>) {
-        self.tasks.borrow_mut().push(Task {
-            future,
-            woken: Arc::new(Flag(AtomicBool::new(true))),
-        });
+        self.tasks.borrow_mut().push(Task { future, woken: Arc::new(Flag(AtomicBool::new(true))) });
     }
 
     fn sleep(&self, millis: u64) -> Pin<Box<dyn Future<Output = ()>>> {
         let at = self.now_ms.get() + millis;
         // `Rc` to the runtime isn't available from `&self`; the timer list is reached through a pointer-free handle instead.
-        Box::pin(Sleep {
-            at,
-            runtime: self as *const CliRuntime,
-            registered: false,
-        })
+        Box::pin(Sleep { at, runtime: self as *const CliRuntime, registered: false })
     }
 
     fn now_ms(&self) -> u64 {
@@ -145,10 +128,7 @@ impl Future for Sleep {
             return Poll::Ready(());
         }
         if !self.registered {
-            runtime
-                .timers
-                .borrow_mut()
-                .push((self.at, cx.waker().clone()));
+            runtime.timers.borrow_mut().push((self.at, cx.waker().clone()));
             self.registered = true;
         }
         Poll::Pending

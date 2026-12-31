@@ -50,7 +50,16 @@ pub struct LibraryState {
 
 impl Default for LibraryState {
     fn default() -> Self {
-        Self { granted_roots: Vec::new(), roots: Vec::new(), is_loading_roots: true, missing_file_ids: Vec::new(), lyrics_scopes: Vec::new(), matched_lyrics_count: None, error: None, orphan_prune_started: false }
+        Self {
+            granted_roots: Vec::new(),
+            roots: Vec::new(),
+            is_loading_roots: true,
+            missing_file_ids: Vec::new(),
+            lyrics_scopes: Vec::new(),
+            matched_lyrics_count: None,
+            error: None,
+            orphan_prune_started: false,
+        }
     }
 }
 

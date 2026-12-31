@@ -12,7 +12,10 @@ mod decode;
 mod mixer;
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, atomic::{AtomicU64, AtomicUsize, Ordering}};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU64, AtomicUsize, Ordering},
+};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -31,9 +34,7 @@ struct Args {
 
 fn parse() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
-    let (mut files, mut args) = (Vec::new(), Args {
-        a: PathBuf::new(), b: PathBuf::new(), fade_at: 20.0, fade: 6.0, secs: 40.0, render: None, volume: 0.3,
-    });
+    let (mut files, mut args) = (Vec::new(), Args { a: PathBuf::new(), b: PathBuf::new(), fade_at: 20.0, fade: 6.0, secs: 40.0, render: None, volume: 0.3 });
     while let Some(arg) = it.next() {
         let mut num = |name: &str| it.next().and_then(|v| v.parse::<f32>().ok()).ok_or(format!("{name} needs a number"));
         match arg.as_str() {
@@ -62,7 +63,9 @@ fn main() -> Result<(), String> {
     println!(
         "output: {} | {} Hz, {} ch, {:?}",
         device.description().map(|d| d.name().to_string()).unwrap_or_default(),
-        out_rate, channels, config.sample_format()
+        out_rate,
+        channels,
+        config.sample_format()
     );
 
     let rate = if args.render.is_some() { 48_000 } else { out_rate };
@@ -71,13 +74,13 @@ fn main() -> Result<(), String> {
     for (name, d) in [("A", &a), ("B", &b)] {
         println!(
             "{name}: {} Hz {} ch -> {:.1}s at {rate} Hz, decoded in {} ms",
-            d.source_rate, d.source_channels, d.frames.len() as f32 / rate as f32, d.decode_ms
+            d.source_rate,
+            d.source_channels,
+            d.frames.len() as f32 / rate as f32,
+            d.decode_ms
         );
     }
-    let plan = Plan {
-        fade_start: (args.fade_at * rate as f32) as usize,
-        fade_len: (args.fade * rate as f32) as usize,
-    };
+    let plan = Plan { fade_start: (args.fade_at * rate as f32) as usize, fade_len: (args.fade * rate as f32) as usize };
     if plan.fade_start + plan.fade_len > a.frames.len() {
         return Err(format!("A is only {:.1}s long; lower --fade-at/--fade or raise --secs", a.frames.len() as f32 / rate as f32));
     }
@@ -104,8 +107,11 @@ fn render_offline(path: &PathBuf, a: mixer::Frames, b: mixer::Frames, plan: Plan
     w.finalize().map_err(|e| e.to_string())?;
     // RMS in 0.5 s windows across the fade.
     let win = rate as usize / 2;
-    println!("peak {peak:.3}; RMS per 0.5 s window around the fade (start at {:.1}s, {:.1}s long):",
-        plan.fade_start as f32 / rate as f32, plan.fade_len as f32 / rate as f32);
+    println!(
+        "peak {peak:.3}; RMS per 0.5 s window around the fade (start at {:.1}s, {:.1}s long):",
+        plan.fade_start as f32 / rate as f32,
+        plan.fade_len as f32 / rate as f32
+    );
     let from = plan.fade_start.saturating_sub(2 * win) / win;
     let to = (plan.fade_start + plan.fade_len) / win + 3;
     for w in from..to {
@@ -148,8 +154,12 @@ fn play(device: cpal::Device, config: cpal::SupportedStreamConfig, channels: usi
         )
         .map_err(|e| e.to_string())?;
 
-    println!("playing {:.1}s: A, then a {:.1}s equal-power fade at {:.1}s into B (volume is low)...",
-        total as f32 / rate as f32, plan.fade_len as f32 / rate as f32, plan.fade_start as f32 / rate as f32);
+    println!(
+        "playing {:.1}s: A, then a {:.1}s equal-power fade at {:.1}s into B (volume is low)...",
+        total as f32 / rate as f32,
+        plan.fade_len as f32 / rate as f32,
+        plan.fade_start as f32 / rate as f32
+    );
     stream.play().map_err(|e| e.to_string())?;
     let started = Instant::now();
     while !mixer.lock().unwrap().finished() {
@@ -159,9 +169,12 @@ fn play(device: cpal::Device, config: cpal::SupportedStreamConfig, channels: usi
     drop(stream);
     println!(
         "done in {:.1}s wall clock (expected {:.1}s); {} callbacks, {} frames; worst callback {} us = {:.1}% of its buffer time",
-        started.elapsed().as_secs_f32(), total as f32 / rate as f32,
-        callbacks.load(Ordering::Relaxed), frames_out.load(Ordering::Relaxed),
-        worst_us.load(Ordering::Relaxed), worst_ratio_permille.load(Ordering::Relaxed) as f32 / 10.0
+        started.elapsed().as_secs_f32(),
+        total as f32 / rate as f32,
+        callbacks.load(Ordering::Relaxed),
+        frames_out.load(Ordering::Relaxed),
+        worst_us.load(Ordering::Relaxed),
+        worst_ratio_permille.load(Ordering::Relaxed) as f32 / 10.0
     );
     Ok(())
 }

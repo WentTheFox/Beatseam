@@ -129,7 +129,12 @@ struct Pass {
 ///
 /// Work is chunked against idle time ([`IdleScheduler`]): as many tracks as fit in one idle deadline are processed
 /// back-to-back before yielding.
-pub async fn scan_library_metadata<F, S, T, H, R, I>(service: &MetadataService<F, S, T, H, R>, idle: &I, tracks: Vec<TrackRecord>, mut options: ScanLibraryMetadataOptions<'_>) -> Result<(), MetadataError>
+pub async fn scan_library_metadata<F, S, T, H, R, I>(
+    service: &MetadataService<F, S, T, H, R>,
+    idle: &I,
+    tracks: Vec<TrackRecord>,
+    mut options: ScanLibraryMetadataOptions<'_>,
+) -> Result<(), MetadataError>
 where
     F: FileAccess,
     S: LibraryStore,
@@ -183,7 +188,12 @@ where
     }
 }
 
-async fn process_one<F, S, T, H, R>(service: &MetadataService<F, S, T, H, R>, pass: &Arc<Mutex<Pass>>, index: &mut usize, options: &mut ScanLibraryMetadataOptions<'_>) -> Result<(), MetadataError>
+async fn process_one<F, S, T, H, R>(
+    service: &MetadataService<F, S, T, H, R>,
+    pass: &Arc<Mutex<Pass>>,
+    index: &mut usize,
+    options: &mut ScanLibraryMetadataOptions<'_>,
+) -> Result<(), MetadataError>
 where
     F: FileAccess,
     S: LibraryStore,
@@ -278,7 +288,13 @@ where
                 }
             };
             let priority = get_priority_file_ids.as_ref().map(|f| &**f as &(dyn Fn() -> Vec<String> + Send + Sync));
-            let options = ScanLibraryMetadataOptions { on_progress: Some(&mut forward), get_priority_file_ids: priority.map(|f| f as &dyn Fn() -> Vec<String>), force_refresh, checkpoint: Some(&context), extend: Some(registrar) };
+            let options = ScanLibraryMetadataOptions {
+                on_progress: Some(&mut forward),
+                get_priority_file_ids: priority.map(|f| f as &dyn Fn() -> Vec<String>),
+                force_refresh,
+                checkpoint: Some(&context),
+                extend: Some(registrar),
+            };
             if let Err(error) = scan_library_metadata(&service, &*idle, tracks, options).await {
                 *record_failure.lock().unwrap() = Some(error);
             }
@@ -353,7 +369,18 @@ mod tests {
     #[test]
     fn skips_a_track_whose_stored_metadata_is_already_fresh_without_reading_the_file() {
         let s = service(&[]); // reading would fail, which proves the skip really skipped
-        block_on(s.store().put_metadata(TrackMetadata { file_id: "a".into(), title: Some("Cached".into()), artists: vec![], album: None, duration_seconds: None, size_bytes: 64, last_modified_ms: 1.0, parser_version: METADATA_PARSER_VERSION, content_hash: None })).unwrap();
+        block_on(s.store().put_metadata(TrackMetadata {
+            file_id: "a".into(),
+            title: Some("Cached".into()),
+            artists: vec![],
+            album: None,
+            duration_seconds: None,
+            size_bytes: 64,
+            last_modified_ms: 1.0,
+            parser_version: METADATA_PARSER_VERSION,
+            content_hash: None,
+        }))
+        .unwrap();
         let seen = scan(&s, vec![track("a")], false, None);
         assert_eq!(seen.len(), 1);
         assert!(seen[0].skipped && seen[0].error.is_none());
@@ -362,7 +389,18 @@ mod tests {
     #[test]
     fn force_refresh_re_reads_a_track_even_though_its_stored_metadata_still_looks_fresh() {
         let s = svc_for(&["a"]);
-        block_on(s.store().put_metadata(TrackMetadata { file_id: "a".into(), title: Some("Cached".into()), artists: vec![], album: None, duration_seconds: None, size_bytes: 64, last_modified_ms: 1.0, parser_version: METADATA_PARSER_VERSION, content_hash: None })).unwrap();
+        block_on(s.store().put_metadata(TrackMetadata {
+            file_id: "a".into(),
+            title: Some("Cached".into()),
+            artists: vec![],
+            album: None,
+            duration_seconds: None,
+            size_bytes: 64,
+            last_modified_ms: 1.0,
+            parser_version: METADATA_PARSER_VERSION,
+            content_hash: None,
+        }))
+        .unwrap();
         let seen = scan(&s, vec![track("a")], true, None);
         assert!(!seen[0].skipped);
         assert_eq!(block_on(s.store().get_metadata("a")).unwrap().unwrap().title.as_deref(), Some("Title a"));
@@ -451,9 +489,22 @@ mod tests {
         let (q, s, pool) = (queue(), svc_for(&["a", "b"]), Pool::new());
         let got = Arc::new(Mutex::new(Vec::new()));
         let sink = got.clone();
-        let on_progress: Arc<Mutex<dyn FnMut(ScanMetadataProgress) + Send>> = Arc::new(Mutex::new(move |p: ScanMetadataProgress| sink.lock().unwrap().push(p.track.file_id)));
+        let on_progress: Arc<Mutex<dyn FnMut(ScanMetadataProgress) + Send>> =
+            Arc::new(Mutex::new(move |p: ScanMetadataProgress| sink.lock().unwrap().push(p.track.file_id)));
         let q2 = q.clone();
-        let result = pool.spawn(async move { scan_library_metadata_queued(&q2, MetadataTask::background("meta", "Metadata"), s, Arc::new(ImmediateIdle), vec![track("a"), track("b")], false, None, Some(on_progress)).await });
+        let result = pool.spawn(async move {
+            scan_library_metadata_queued(
+                &q2,
+                MetadataTask::background("meta", "Metadata"),
+                s,
+                Arc::new(ImmediateIdle),
+                vec![track("a"), track("b")],
+                false,
+                None,
+                Some(on_progress),
+            )
+            .await
+        });
         pool.run_until_stalled();
         assert_eq!(result.take(), Some(Ok(())));
         assert_eq!(*got.lock().unwrap(), ["a", "b"]);
@@ -474,9 +525,13 @@ mod tests {
         let order = Arc::new(Mutex::new(Vec::new()));
         let spawn_scan = |ids: &[&str]| {
             let (q, s, o) = (q.clone(), s.clone(), order.clone());
-            let on_progress: Arc<Mutex<dyn FnMut(ScanMetadataProgress) + Send>> = Arc::new(Mutex::new(move |p: ScanMetadataProgress| o.lock().unwrap().push(p.track.file_id)));
+            let on_progress: Arc<Mutex<dyn FnMut(ScanMetadataProgress) + Send>> =
+                Arc::new(Mutex::new(move |p: ScanMetadataProgress| o.lock().unwrap().push(p.track.file_id)));
             let tracks: Vec<_> = ids.iter().map(|i| track(i)).collect();
-            pool.spawn(async move { scan_library_metadata_queued(&q, MetadataTask::background("meta", "Metadata"), s, Arc::new(OneAtATime), tracks, false, None, Some(on_progress)).await })
+            pool.spawn(async move {
+                scan_library_metadata_queued(&q, MetadataTask::background("meta", "Metadata"), s, Arc::new(OneAtATime), tracks, false, None, Some(on_progress))
+                    .await
+            })
         };
         let first = spawn_scan(&["a", "b", "c"]);
         pool.step();

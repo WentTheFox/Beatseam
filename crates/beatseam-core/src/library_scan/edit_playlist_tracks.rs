@@ -131,7 +131,8 @@ mod tests {
     /// A playlist "Party.m3u8" listing `order`, and a tracks map covering exactly those paths.
     fn setup(order: &[&str]) -> (MemoryFileAccess, PlaylistRecord, HashMap<String, TrackRecord>) {
         let fa = MemoryFileAccess::new([("Party.m3u8", format!("#EXTM3U\n{}", order.join("\n")).as_str())]);
-        let playlist = PlaylistRecord { id: "p1".into(), root_id: "root-1".into(), file_id: "Party.m3u8".into(), name: "Party".into(), track_file_ids: ids(order) };
+        let playlist =
+            PlaylistRecord { id: "p1".into(), root_id: "root-1".into(), file_id: "Party.m3u8".into(), name: "Party".into(), track_file_ids: ids(order) };
         (fa, playlist, order.iter().map(|p| (p.to_string(), track(p))).collect())
     }
 
@@ -139,7 +140,14 @@ mod tests {
         parse_m3u8(&fa.contents()["Party.m3u8"]).into_iter().map(|e| e.raw_path).collect()
     }
 
-    fn mv(fa: &MemoryFileAccess, p: &PlaylistRecord, t: &HashMap<String, TrackRecord>, moving: &[&str], anchor: &str, pos: MovePosition) -> Result<(), LibraryError> {
+    fn mv(
+        fa: &MemoryFileAccess,
+        p: &PlaylistRecord,
+        t: &HashMap<String, TrackRecord>,
+        moving: &[&str],
+        anchor: &str,
+        pos: MovePosition,
+    ) -> Result<(), LibraryError> {
         block_on(move_playlist_tracks(fa, "root-1", p, t, &ids(moving), anchor, pos))
     }
 
@@ -173,13 +181,22 @@ mod tests {
     #[test]
     fn an_anchor_that_is_no_longer_in_the_playlist_is_an_invalid_move() {
         let (fa, p, t) = setup(&["A.mp3", "B.mp3"]);
-        assert_eq!(mv(&fa, &p, &t, &["A.mp3"], "Zzz.mp3", MovePosition::Before), Err(LibraryError::InvalidPlaylistMove("The anchor track is no longer in this playlist.".into())));
+        assert_eq!(
+            mv(&fa, &p, &t, &["A.mp3"], "Zzz.mp3", MovePosition::Before),
+            Err(LibraryError::InvalidPlaylistMove("The anchor track is no longer in this playlist.".into()))
+        );
     }
 
     #[test]
     fn leaves_an_entry_that_does_not_resolve_to_a_known_track_untouched_and_in_place() {
         let fa = MemoryFileAccess::new([("Party.m3u8", "#EXTM3U\nA.mp3\nGhost.mp3\nB.mp3")]);
-        let p = PlaylistRecord { id: "p1".into(), root_id: "root-1".into(), file_id: "Party.m3u8".into(), name: "Party".into(), track_file_ids: ids(&["A.mp3", "B.mp3"]) };
+        let p = PlaylistRecord {
+            id: "p1".into(),
+            root_id: "root-1".into(),
+            file_id: "Party.m3u8".into(),
+            name: "Party".into(),
+            track_file_ids: ids(&["A.mp3", "B.mp3"]),
+        };
         let t: HashMap<_, _> = [("A.mp3".to_string(), track("A.mp3")), ("B.mp3".to_string(), track("B.mp3"))].into();
         mv(&fa, &p, &t, &["B.mp3"], "A.mp3", MovePosition::Before).unwrap();
         assert_eq!(written_paths(&fa), ["B.mp3", "A.mp3", "Ghost.mp3"]);

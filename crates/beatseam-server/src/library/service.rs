@@ -21,10 +21,7 @@ pub struct LibraryState {
 
 impl LibraryState {
     pub fn new(files: ServerFileAccess, store: ServerStore) -> Self {
-        Self {
-            files: Arc::new(files),
-            store: Arc::new(store),
-        }
+        Self { files: Arc::new(files), store: Arc::new(store) }
     }
 }
 
@@ -150,11 +147,7 @@ pub async fn list_tracks(state: &LibraryState, query: beatseam_api::ListTracksQu
     .map_err(internal)?;
     let has_more = rows.len() > limit as usize;
     let mut items: Vec<TrackDtoRow> = rows.into_iter().take(limit as usize).collect();
-    let next_cursor = if has_more {
-        items.last().map(|row| row.file_id.clone())
-    } else {
-        None
-    };
+    let next_cursor = if has_more { items.last().map(|row| row.file_id.clone()) } else { None };
     let items = items.drain(..).map(TrackDtoRow::into_dto).collect();
     Ok(Page { items, next_cursor })
 }
@@ -204,10 +197,7 @@ pub async fn get_tracks_by_file_ids(state: &LibraryState, file_ids: Vec<String>)
     .select_as::<TrackDtoRow>()
     .await
     .map_err(internal)?;
-    Ok(rows
-        .into_iter()
-        .map(|row| (row.file_id.clone(), row.into_dto()))
-        .collect())
+    Ok(rows.into_iter().map(|row| (row.file_id.clone(), row.into_dto())).collect())
 }
 
 #[derive(db::FromRow)]
@@ -225,12 +215,7 @@ impl PlaylistRow {
             id: beatseam_api::encode_track_key(&self.id),
             root_id: self.root_id,
             name: self.name,
-            track_ids: self
-                .track_file_ids
-                .unwrap_or_default()
-                .into_iter()
-                .map(|id| beatseam_api::encode_track_key(&id))
-                .collect(),
+            track_ids: self.track_file_ids.unwrap_or_default().into_iter().map(|id| beatseam_api::encode_track_key(&id)).collect(),
         }
     }
 }
@@ -251,12 +236,10 @@ pub async fn list_playlists(state: &LibraryState, root_id: Option<String>) -> la
 pub async fn get_playlist(state: &LibraryState, playlist_id: &str) -> laravel::Result<Option<PlaylistDto>> {
     let _ = state;
     let id = playlist_id.to_owned();
-    let row = db::query!(
-        "SELECT id, root_id, name, array_to_json(track_file_ids) AS track_file_ids FROM playlists WHERE id = {id}"
-    )
-    .select_one_as::<PlaylistRow>()
-    .await
-    .map_err(internal)?;
+    let row = db::query!("SELECT id, root_id, name, array_to_json(track_file_ids) AS track_file_ids FROM playlists WHERE id = {id}")
+        .select_one_as::<PlaylistRow>()
+        .await
+        .map_err(internal)?;
     Ok(row.map(PlaylistRow::into_dto))
 }
 
@@ -299,21 +282,13 @@ struct AudioRow {
 
 pub async fn resolve_audio_path(state: &LibraryState, file_id: &str) -> laravel::Result<Option<std::path::PathBuf>> {
     let file_id_owned = file_id.to_owned();
-    let row = db::query!("SELECT file_id, relative_path, missing FROM tracks WHERE file_id = {file_id_owned}")
-        .select_one_as::<AudioRow>()
-        .await
-        .map_err(internal)?;
+    let row =
+        db::query!("SELECT file_id, relative_path, missing FROM tracks WHERE file_id = {file_id_owned}").select_one_as::<AudioRow>().await.map_err(internal)?;
     let Some(row) = row.filter(|row| !row.missing) else {
         return Ok(None);
     };
     let name = row.relative_path.rsplit('/').next().unwrap_or(&row.relative_path).to_owned();
-    let file = beatseam_core::file_access::FileRef {
-        id: row.file_id,
-        name,
-        relative_path: row.relative_path,
-        size_bytes: 0,
-        last_modified_ms: 0.0,
-    };
+    let file = beatseam_core::file_access::FileRef { id: row.file_id, name, relative_path: row.relative_path, size_bytes: 0, last_modified_ms: 0.0 };
     match state.files.absolute_path_of(&file).await {
         Ok(path) => Ok(Some(path)),
         Err(_) => Ok(None),
@@ -329,10 +304,7 @@ struct CoverRow {
 pub async fn get_cover(state: &LibraryState, file_id: &str) -> laravel::Result<Option<(String, Vec<u8>)>> {
     let _ = state;
     let file_id = file_id.to_owned();
-    let row = db::query!("SELECT mime_type, data FROM cover_art WHERE file_id = {file_id}")
-        .select_one_as::<CoverRow>()
-        .await
-        .map_err(internal)?;
+    let row = db::query!("SELECT mime_type, data FROM cover_art WHERE file_id = {file_id}").select_one_as::<CoverRow>().await.map_err(internal)?;
     Ok(row.map(|row| (row.mime_type, row.data)))
 }
 
@@ -347,11 +319,7 @@ fn parsed_to_dto(parsed: ParsedLyrics) -> LyricsDto {
         lines: parsed
             .lines
             .into_iter()
-            .map(|line| beatseam_api::LyricLineDto {
-                time_seconds: line.time_seconds,
-                text: line.text,
-                translation: line.translation,
-            })
+            .map(|line| beatseam_api::LyricLineDto { time_seconds: line.time_seconds, text: line.text, translation: line.translation })
             .collect(),
     }
 }
@@ -374,10 +342,7 @@ pub async fn get_lyrics(state: &LibraryState, file_id: &str) -> laravel::Result<
     struct EmbeddedRow {
         text: Option<String>,
     }
-    let embedded = db::query!("SELECT text FROM embedded_lyrics WHERE file_id = {file_id}")
-        .select_one_as::<EmbeddedRow>()
-        .await
-        .map_err(internal)?;
+    let embedded = db::query!("SELECT text FROM embedded_lyrics WHERE file_id = {file_id}").select_one_as::<EmbeddedRow>().await.map_err(internal)?;
     let Some(text) = embedded.and_then(|row| row.text).filter(|text| !text.is_empty()) else {
         return Ok(None);
     };
@@ -391,10 +356,7 @@ pub async fn report_lyrics(state: &LibraryState, file_id: &str, user_id: &str, r
     struct TrackPathRow {
         relative_path: String,
     }
-    let track = db::query!("SELECT relative_path FROM tracks WHERE file_id = {file_id_owned}")
-        .select_one_as::<TrackPathRow>()
-        .await
-        .map_err(internal)?;
+    let track = db::query!("SELECT relative_path FROM tracks WHERE file_id = {file_id_owned}").select_one_as::<TrackPathRow>().await.map_err(internal)?;
     let Some(track) = track else {
         return Err(ApiFailure::not_found("No such track").into());
     };
@@ -450,10 +412,7 @@ pub async fn list_lyrics_reports(state: &LibraryState) -> laravel::Result<Vec<be
 pub async fn resolve_lyrics_report(state: &LibraryState, id: &str) -> laravel::Result<()> {
     let _ = state;
     let id = id.to_owned();
-    let affected = db::query!("DELETE FROM lyrics_reports WHERE id = {id}")
-        .delete()
-        .await
-        .map_err(internal)?;
+    let affected = db::query!("DELETE FROM lyrics_reports WHERE id = {id}").delete().await.map_err(internal)?;
     if affected == 0 {
         return Err(ApiFailure::not_found("No such report").into());
     }
@@ -462,10 +421,7 @@ pub async fn resolve_lyrics_report(state: &LibraryState, id: &str) -> laravel::R
 
 async fn assert_track(_state: &LibraryState, file_id: &str) -> laravel::Result<()> {
     let file_id = file_id.to_owned();
-    let present: Option<String> = db::query!("SELECT file_id FROM tracks WHERE file_id = {file_id}")
-        .scalar::<String>()
-        .await
-        .map_err(internal)?;
+    let present: Option<String> = db::query!("SELECT file_id FROM tracks WHERE file_id = {file_id}").scalar::<String>().await.map_err(internal)?;
     if present.is_none() {
         return Err(ApiFailure::not_found("No such track").into());
     }
@@ -475,11 +431,7 @@ async fn assert_track(_state: &LibraryState, file_id: &str) -> laravel::Result<(
 async fn lyrics_scopes(state: &LibraryState) -> laravel::Result<Vec<beatseam_core::library_store::LyricsScope>> {
     let scopes = state.store.get_lyrics_scopes().await.map_err(internal)?;
     if scopes.is_empty() {
-        return Err(ApiFailure::conflict_code(
-            "no_lyrics_folder",
-            "This server has no lyrics folder (see BEATSEAM_LYRICS_ROOTS)",
-        )
-        .into());
+        return Err(ApiFailure::conflict_code("no_lyrics_folder", "This server has no lyrics folder (see BEATSEAM_LYRICS_ROOTS)").into());
     }
     Ok(scopes)
 }
@@ -514,49 +466,25 @@ pub async fn assign_lyrics(state: &LibraryState, file_id: &str, lrc_file_id: Opt
             return Err(ApiFailure::not_found("No such lyrics file").into());
         }
     }
-    state
-        .store
-        .put_lyrics_assignment(file_id, lrc_file_id)
-        .await
-        .map_err(internal)?;
+    state.store.put_lyrics_assignment(file_id, lrc_file_id).await.map_err(internal)?;
     Ok(())
 }
 
-pub async fn save_lyrics(
-    state: &LibraryState,
-    file_id: &str,
-    lines: beatseam_api::LyricsSaveRequestDto,
-) -> laravel::Result<()> {
+pub async fn save_lyrics(state: &LibraryState, file_id: &str, lines: beatseam_api::LyricsSaveRequestDto) -> laravel::Result<()> {
     assert_track(state, file_id).await?;
     let scopes = lyrics_scopes(state).await?;
     let loader = lyrics_loader(state);
     let resolved = loader.resolve_assigned_lyrics_file(&scopes, file_id).await.map_err(internal)?;
     let Some((root_id, file)) = resolved else {
-        return Err(ApiFailure::conflict_code(
-            "no_lyrics_assigned",
-            "This track has no lyrics file to save into; link one first",
-        )
-        .into());
+        return Err(ApiFailure::conflict_code("no_lyrics_assigned", "This track has no lyrics file to save into; link one first").into());
     };
-    let current = state
-        .files
-        .read_file_text(&file, CallOptions::default())
-        .await
-        .map_err(internal)?;
+    let current = state.files.read_file_text(&file, CallOptions::default()).await.map_err(internal)?;
     let tags = parse_lrc(&current).tags;
-    let lyric_lines: Vec<LyricLine> = lines
-        .lines
-        .into_iter()
-        .map(|line| LyricLine::new(line.time_seconds, line.text))
-        .collect();
+    let lyric_lines: Vec<LyricLine> = lines.lines.into_iter().map(|line| LyricLine::new(line.time_seconds, line.text)).collect();
     let contents = format_lrc(&lyric_lines, &tags);
     if let Err(error) = state.files.write_file_text(&root_id, &file.relative_path, &contents).await {
         if error.to_string() == "read-only" {
-            return Err(ApiFailure::conflict_code(
-                "lyrics_read_only",
-                "The server's lyrics folder is read-only; mount it writable to edit lyrics",
-            )
-            .into());
+            return Err(ApiFailure::conflict_code("lyrics_read_only", "The server's lyrics folder is read-only; mount it writable to edit lyrics").into());
         }
         return Err(internal(error));
     }
@@ -564,19 +492,9 @@ pub async fn save_lyrics(
 }
 
 pub fn admin_device_guard() -> AuthGuard {
-    AuthGuard {
-        public: false,
-        allow_unenrolled: false,
-        device_accessible: true,
-        admin_only: true,
-    }
+    AuthGuard { public: false, allow_unenrolled: false, device_accessible: true, admin_only: true }
 }
 
 pub fn device_guard() -> AuthGuard {
-    AuthGuard {
-        public: false,
-        allow_unenrolled: false,
-        device_accessible: true,
-        admin_only: false,
-    }
+    AuthGuard { public: false, allow_unenrolled: false, device_accessible: true, admin_only: false }
 }

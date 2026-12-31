@@ -50,11 +50,22 @@ pub fn is_private_host(hostname: &str) -> bool {
     let host = lower.strip_prefix('[').unwrap_or(&lower);
     let host = host.strip_suffix(']').unwrap_or(host);
     if let Some([a, b, _, _]) = parse_dotted_quad(host) {
-        return a == 10 || a == 127 || (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168) || (a == 169 && b == 254) || (a == 100 && (64..=127).contains(&b));
+        return a == 10
+            || a == 127
+            || (a == 172 && (16..=31).contains(&b))
+            || (a == 192 && b == 168)
+            || (a == 169 && b == 254)
+            || (a == 100 && (64..=127).contains(&b));
     }
     if host.contains(':') {
         let hex = |s: &str, n: usize| s.len() >= n && s.as_bytes()[..n].iter().all(u8::is_ascii_hexdigit);
-        return host == "::1" || (host.len() > 4 && matches!(&host[..2], "fc" | "fd") && hex(&host[2..], 2) && host.as_bytes()[4] == b':') || (host.len() > 4 && &host[..2] == "fe" && matches!(host.as_bytes()[2], b'8' | b'9' | b'a' | b'b') && host.as_bytes()[3].is_ascii_hexdigit() && host.as_bytes()[4] == b':');
+        return host == "::1"
+            || (host.len() > 4 && matches!(&host[..2], "fc" | "fd") && hex(&host[2..], 2) && host.as_bytes()[4] == b':')
+            || (host.len() > 4
+                && &host[..2] == "fe"
+                && matches!(host.as_bytes()[2], b'8' | b'9' | b'a' | b'b')
+                && host.as_bytes()[3].is_ascii_hexdigit()
+                && host.as_bytes()[4] == b':');
     }
     !host.contains('.') || [".local", ".lan", ".home.arpa", ".internal", ".localhost"].iter().any(|suffix| host.ends_with(suffix))
 }
@@ -106,10 +117,46 @@ mod tests {
 
     #[test]
     fn private_hosts_are_exactly_the_ranges_the_typescript_lists() {
-        for host in ["10.0.0.1", "127.0.0.1", "172.16.0.1", "172.31.255.255", "192.168.0.5", "169.254.1.1", "100.64.0.1", "100.127.255.255", "::1", "[::1]", "fc00::1", "fd12:3456::1", "fe80::1", "febf::1", "printer", "x.local", "x.lan", "x.home.arpa", "x.internal", "x.localhost", "LOCALHOST", "NAS.LOCAL"] {
+        for host in [
+            "10.0.0.1",
+            "127.0.0.1",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.168.0.5",
+            "169.254.1.1",
+            "100.64.0.1",
+            "100.127.255.255",
+            "::1",
+            "[::1]",
+            "fc00::1",
+            "fd12:3456::1",
+            "fe80::1",
+            "febf::1",
+            "printer",
+            "x.local",
+            "x.lan",
+            "x.home.arpa",
+            "x.internal",
+            "x.localhost",
+            "LOCALHOST",
+            "NAS.LOCAL",
+        ] {
             assert!(is_private_host(host), "{host}");
         }
-        for host in ["172.15.0.1", "172.32.0.1", "192.169.0.1", "100.63.0.1", "100.128.0.1", "8.8.8.8", "example.com", "2001:db8::1", "fec0::1", "fe7f::1", "10.0.0", "10.0.0.1.1"] {
+        for host in [
+            "172.15.0.1",
+            "172.32.0.1",
+            "192.169.0.1",
+            "100.63.0.1",
+            "100.128.0.1",
+            "8.8.8.8",
+            "example.com",
+            "2001:db8::1",
+            "fec0::1",
+            "fe7f::1",
+            "10.0.0",
+            "10.0.0.1.1",
+        ] {
             assert!(!is_private_host(host), "{host}");
         }
     }

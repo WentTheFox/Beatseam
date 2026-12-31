@@ -47,7 +47,16 @@ fn file_ids_of(keys: &[String]) -> Vec<String> {
 /// arrive with it, so the app never reads a file or decodes audio just to show a title: the records are written as if a
 /// local scan had produced them.
 pub async fn apply_track<S: LibraryStore>(ctx: &ApplyContext<'_, S>, file_id: &str, dto: &TrackDto) -> Result<(), StoreError> {
-    ctx.store.upsert_track(TrackRecord { file_id: file_id.to_owned(), root_id: dto.root_id.clone(), relative_path: dto.relative_path.clone(), size_bytes: dto.size_bytes, last_modified_ms: dto.last_modified_ms, missing: dto.missing }).await?;
+    ctx.store
+        .upsert_track(TrackRecord {
+            file_id: file_id.to_owned(),
+            root_id: dto.root_id.clone(),
+            relative_path: dto.relative_path.clone(),
+            size_bytes: dto.size_bytes,
+            last_modified_ms: dto.last_modified_ms,
+            missing: dto.missing,
+        })
+        .await?;
     if dto.missing {
         return Ok(()); // a placeholder for a playlist entry whose file isn't there: nothing to read
     }
@@ -55,9 +64,10 @@ pub async fn apply_track<S: LibraryStore>(ctx: &ApplyContext<'_, S>, file_id: &s
     // The file changed under the same id (the content hash differs): whatever art was cached is stale.
     if let Some(previous) = ctx.store.get_metadata(file_id).await?
         && let (Some(new), Some(old)) = (&dto.content_hash, &previous.content_hash)
-            && old != new {
-                ctx.store.put_cover_art(file_id, None).await?;
-            }
+        && old != new
+    {
+        ctx.store.put_cover_art(file_id, None).await?;
+    }
 
     ctx.store
         .put_metadata(TrackMetadata {
@@ -109,7 +119,17 @@ pub async fn apply_change<S: LibraryStore>(ctx: &ApplyContext<'_, S>, change: &S
             let Some(playlist_id) = file_id_of(id) else { return Ok(true) };
             match playlist {
                 None => ctx.store.delete_playlist(&playlist_id).await?,
-                Some(p) => ctx.store.upsert_playlist(PlaylistRecord { id: playlist_id.clone(), root_id: p.root_id.clone(), file_id: playlist_id, name: p.name.clone(), track_file_ids: file_ids_of(&p.track_ids) }).await?,
+                Some(p) => {
+                    ctx.store
+                        .upsert_playlist(PlaylistRecord {
+                            id: playlist_id.clone(),
+                            root_id: p.root_id.clone(),
+                            file_id: playlist_id,
+                            name: p.name.clone(),
+                            track_file_ids: file_ids_of(&p.track_ids),
+                        })
+                        .await?
+                }
             }
             Ok(true)
         }
@@ -121,7 +141,15 @@ pub async fn apply_change<S: LibraryStore>(ctx: &ApplyContext<'_, S>, change: &S
             };
             // No library root to show it under yet; the next sync (after roots arrive) picks it up.
             let Some(root_id) = (ctx.default_root_id)() else { return Ok(true) };
-            ctx.store.upsert_playlist(PlaylistRecord { id: local_id.clone(), root_id, file_id: local_id, name: playlist.name.clone(), track_file_ids: file_ids_of(&playlist.track_ids) }).await?;
+            ctx.store
+                .upsert_playlist(PlaylistRecord {
+                    id: local_id.clone(),
+                    root_id,
+                    file_id: local_id,
+                    name: playlist.name.clone(),
+                    track_file_ids: file_ids_of(&playlist.track_ids),
+                })
+                .await?;
             Ok(true)
         }
         SyncChangeDto::Setting { setting, .. } => {
@@ -184,7 +212,10 @@ mod tests {
         let dto = track_dto("Dir/a.mp3");
         assert!(run(&store, SyncChangeDto::Track { id: dto.id.clone(), track: Some(dto.clone()) }));
         let track = &store.snapshot_tracks()[0];
-        assert_eq!((track.file_id.as_str(), track.root_id.as_str(), track.relative_path.as_str(), track.size_bytes, track.missing), ("Dir/a.mp3", "root", "Dir/a.mp3", 100, false));
+        assert_eq!(
+            (track.file_id.as_str(), track.root_id.as_str(), track.relative_path.as_str(), track.size_bytes, track.missing),
+            ("Dir/a.mp3", "root", "Dir/a.mp3", 100, false)
+        );
         let metadata = block_on(store.get_metadata("Dir/a.mp3")).unwrap().unwrap();
         assert_eq!((metadata.title.as_deref(), metadata.parser_version, metadata.content_hash.as_deref()), (Some("Song"), METADATA_PARSER_VERSION, Some("h1")));
         assert_eq!(block_on(store.get_lyrics_assignment("Dir/a.mp3")).unwrap().as_deref(), Some(SERVER_LYRICS_ASSIGNMENT));
@@ -238,10 +269,18 @@ mod tests {
     fn playlists_decode_their_track_keys_and_drop_undecodable_ones() {
         let store = MemoryLibraryStore::new();
         let id = encode_track_key("Mix.m3u8");
-        let playlist = PlaylistDto { id: id.clone(), root_id: "root".into(), name: "Mix".into(), track_ids: vec![encode_track_key("a.mp3"), "%%".into(), encode_track_key("b.mp3")] };
+        let playlist = PlaylistDto {
+            id: id.clone(),
+            root_id: "root".into(),
+            name: "Mix".into(),
+            track_ids: vec![encode_track_key("a.mp3"), "%%".into(), encode_track_key("b.mp3")],
+        };
         run(&store, SyncChangeDto::Playlist { id: id.clone(), playlist: Some(playlist) });
         let stored = &store.snapshot_playlists()[0];
-        assert_eq!((stored.id.as_str(), stored.file_id.as_str(), stored.name.as_str(), stored.track_file_ids.clone()), ("Mix.m3u8", "Mix.m3u8", "Mix", vec!["a.mp3".to_string(), "b.mp3".to_string()]));
+        assert_eq!(
+            (stored.id.as_str(), stored.file_id.as_str(), stored.name.as_str(), stored.track_file_ids.clone()),
+            ("Mix.m3u8", "Mix.m3u8", "Mix", vec!["a.mp3".to_string(), "b.mp3".to_string()])
+        );
         run(&store, SyncChangeDto::Playlist { id, playlist: None });
         assert!(store.snapshot_playlists().is_empty());
     }
@@ -257,7 +296,9 @@ mod tests {
         assert!(store.snapshot_playlists().is_empty());
 
         // No root yet: nothing written, and it still counts as handled.
-        let none = |c: &MemoryLibraryStore| block_on(apply_change(&ctx(c, &|| None, &|| 0.0), &SyncChangeDto::UserPlaylist { id: "abc".into(), user_playlist: Some(dto.clone()) })).unwrap();
+        let none = |c: &MemoryLibraryStore| {
+            block_on(apply_change(&ctx(c, &|| None, &|| 0.0), &SyncChangeDto::UserPlaylist { id: "abc".into(), user_playlist: Some(dto.clone()) })).unwrap()
+        };
         assert!(none(&store));
         assert!(store.snapshot_playlists().is_empty());
     }
@@ -265,7 +306,8 @@ mod tests {
     #[test]
     fn only_whitelisted_settings_are_accepted_from_a_server() {
         let store = MemoryLibraryStore::new();
-        let setting = |key: &str| SyncChangeDto::Setting { id: key.into(), setting: Some(UserSettingDto { key: key.into(), value: "dark".into(), updated_at_ms: 1.0 }) };
+        let setting =
+            |key: &str| SyncChangeDto::Setting { id: key.into(), setting: Some(UserSettingDto { key: key.into(), value: "dark".into(), updated_at_ms: 1.0 }) };
         assert!(run(&store, setting("settings.themeMode")));
         assert_eq!(block_on(store.get_setting("settings.themeMode")).unwrap().as_deref(), Some("dark"));
         assert!(!run(&store, setting("settings.discordRichPresenceEnabled")));

@@ -5,17 +5,34 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable,
-    GlobalElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, Rgba, Role, ScrollHandle,
-    ShapedLine, SharedString, Style, TextRun, WrappedLine, UTF16Selection, UnderlineStyle, Window, actions, div, fill, hsla, point, prelude::*, px, relative, rgba, size,
+    App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable, GlobalElementId,
+    LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, Rgba, Role, ScrollHandle, ShapedLine, SharedString, Style,
+    TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine, actions, div, fill, hsla, point, prelude::*, px, relative, rgba, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
 actions!(
     text_input,
     [
-        Backspace, Delete, Left, Right, SelectLeft, SelectRight, SelectAll, Home, End, ShowCharacterPalette, Paste, Cut, Copy,
-        Up, Down, SelectUp, SelectDown, Enter, Escape,
+        Backspace,
+        Delete,
+        Left,
+        Right,
+        SelectLeft,
+        SelectRight,
+        SelectAll,
+        Home,
+        End,
+        ShowCharacterPalette,
+        Paste,
+        Cut,
+        Copy,
+        Up,
+        Down,
+        SelectUp,
+        SelectDown,
+        Enter,
+        Escape,
     ]
 );
 
@@ -415,12 +432,7 @@ impl EntityInputHandler for TextInput {
         Some(self.content[range].to_string())
     }
 
-    fn selected_text_range(
-        &mut self,
-        _ignore_disabled_input: bool,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Option<UTF16Selection> {
+    fn selected_text_range(&mut self, _ignore_disabled_input: bool, _window: &mut Window, _cx: &mut Context<Self>) -> Option<UTF16Selection> {
         Some(UTF16Selection { range: self.range_to_utf16(&self.selected_range), reversed: self.selection_reversed })
     }
 
@@ -446,11 +458,8 @@ impl EntityInputHandler for TextInput {
     }
 
     fn replace_text_in_range(&mut self, range_utf16: Option<Range<usize>>, new_text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let range = range_utf16
-            .as_ref()
-            .map(|range_utf16| self.range_from_utf16(range_utf16))
-            .or(self.marked_range.clone())
-            .unwrap_or(self.selected_range.clone());
+        let range =
+            range_utf16.as_ref().map(|range_utf16| self.range_from_utf16(range_utf16)).or(self.marked_range.clone()).unwrap_or(self.selected_range.clone());
 
         self.content = (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..]).into();
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
@@ -470,11 +479,8 @@ impl EntityInputHandler for TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let range = range_utf16
-            .as_ref()
-            .map(|range_utf16| self.range_from_utf16(range_utf16))
-            .or(self.marked_range.clone())
-            .unwrap_or(self.selected_range.clone());
+        let range =
+            range_utf16.as_ref().map(|range_utf16| self.range_from_utf16(range_utf16)).or(self.marked_range.clone()).unwrap_or(self.selected_range.clone());
 
         self.content = (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..]).into();
         if !new_text.is_empty() {
@@ -487,8 +493,7 @@ impl EntityInputHandler for TextInput {
         self.selected_range = new_selected_range_utf16
             .map(|selected| {
                 self.range_from_utf16(
-                    &(insertion_start_utf16 + selected.start.min(inserted_length_utf16)
-                        ..insertion_start_utf16 + selected.end.min(inserted_length_utf16)),
+                    &(insertion_start_utf16 + selected.start.min(inserted_length_utf16)..insertion_start_utf16 + selected.end.min(inserted_length_utf16)),
                 )
             })
             .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
@@ -499,13 +504,7 @@ impl EntityInputHandler for TextInput {
         cx.notify();
     }
 
-    fn bounds_for_range(
-        &mut self,
-        range_utf16: Range<usize>,
-        bounds: Bounds<Pixels>,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Option<Bounds<Pixels>> {
+    fn bounds_for_range(&mut self, range_utf16: Range<usize>, bounds: Bounds<Pixels>, _window: &mut Window, _cx: &mut Context<Self>) -> Option<Bounds<Pixels>> {
         if self.multiline {
             let range = self.range_from_utf16(&range_utf16);
             let (from, to) = (self.position_of(range.start), self.position_of(range.end));
@@ -618,20 +617,10 @@ impl Element for TextElement {
         let cursor = input.cursor_offset();
         let style = window.text_style();
 
-        let (display_text, text_color) = if content.is_empty() {
-            (input.placeholder.clone(), input.placeholder_color)
-        } else {
-            (content, input.text_color)
-        };
+        let (display_text, text_color) = if content.is_empty() { (input.placeholder.clone(), input.placeholder_color) } else { (content, input.text_color) };
 
-        let run = TextRun {
-            len: display_text.len(),
-            font: style.font(),
-            color: text_color.into(),
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
+        let run =
+            TextRun { len: display_text.len(), font: style.font(), color: text_color.into(), background_color: None, underline: None, strikethrough: None };
         let runs = if let Some(marked_range) = input.marked_range.as_ref() {
             vec![
                 TextRun { len: marked_range.start, ..run.clone() },
@@ -657,13 +646,7 @@ impl Element for TextElement {
 
         let cursor_pos = line.x_for_index(cursor);
         let (selection, cursor) = if selected_range.is_empty() {
-            (
-                None,
-                Some(fill(
-                    Bounds::new(point(bounds.left() + cursor_pos, bounds.top()), size(px(2.), bounds.bottom() - bounds.top())),
-                    input.cursor_color,
-                )),
-            )
+            (None, Some(fill(Bounds::new(point(bounds.left() + cursor_pos, bounds.top()), size(px(2.), bounds.bottom() - bounds.top())), input.cursor_color)))
         } else {
             (
                 Some(fill(
@@ -768,10 +751,7 @@ impl TextElement {
             while y <= to.y {
                 let left = if y == from.y { from.x } else { px(0.) };
                 let right = if y == to.y { to.x } else { bounds.size.width };
-                row_selection.push(fill(
-                    Bounds::from_corners(bounds.origin + point(left, y), bounds.origin + point(right, y + line_height)),
-                    rgba(0x3311ff30),
-                ));
+                row_selection.push(fill(Bounds::from_corners(bounds.origin + point(left, y), bounds.origin + point(right, y + line_height)), rgba(0x3311ff30)));
                 y += line_height;
             }
         }

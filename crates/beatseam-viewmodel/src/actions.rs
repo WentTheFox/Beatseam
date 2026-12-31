@@ -184,12 +184,8 @@ pub enum Action {
     SyncServer,
     SignOutServer,
     ManageAccount,
-    SetCacheOnPlay {
-        enabled: bool,
-    },
-    SetStorageBudget {
-        bytes: u64,
-    },
+    SetCacheOnPlay { enabled: bool },
+    SetStorageBudget { bytes: u64 },
     ResumeOfflineDownloads,
     ClearDownloads,
     // Notifications

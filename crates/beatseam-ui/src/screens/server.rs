@@ -27,13 +27,7 @@ pub(crate) fn render_server_screen<H: UiHost + 'static>(
             .rounded(px(12.0))
             .bg(palette.surface)
             .child(caption_text(account.signed_in_label, palette.text_alpha(0.65)))
-            .child(
-                div()
-                    .text_size(px(18.0))
-                    .line_height(px(24.0))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(account.user_name.clone()),
-            )
+            .child(div().text_size(px(18.0)).line_height(px(24.0)).font_weight(gpui::FontWeight::SEMIBOLD).child(account.user_name.clone()))
             .child(caption_text(account.url_label.clone(), palette.text_alpha(0.65)))
             .child(body_text(account.sync_status.clone(), palette.text));
         if let Some(error) = &account.error {
@@ -51,16 +45,7 @@ pub(crate) fn render_server_screen<H: UiHost + 'static>(
             true,
         )];
         if let Some(manage) = &account.manage_account {
-            actions.push(button(
-                weak,
-                "server-manage",
-                &manage.label,
-                None,
-                Some(manage.action.clone()),
-                manage.enabled,
-                palette,
-                false,
-            ));
+            actions.push(button(weak, "server-manage", &manage.label, None, Some(manage.action.clone()), manage.enabled, palette, false));
         }
         actions.push(button(
             weak,
@@ -97,7 +82,9 @@ pub(crate) fn overlay_page(header: Option<AnyElement>, body: Vec<AnyElement>, pa
                 .min_h(px(0.0))
                 .px(px(beatseam_viewmodel::tokens::spacing::SETTINGS_PADDING))
                 .when_some(header, |d, h| d.child(h))
-                .child(div().id("overlay-scroll").w_full().flex_1().min_h(px(0.0)).overflow_y_scroll().flex().flex_col().gap(px(14.0)).pb(px(24.0)).children(body)),
+                .child(
+                    div().id("overlay-scroll").w_full().flex_1().min_h(px(0.0)).overflow_y_scroll().flex().flex_col().gap(px(14.0)).pb(px(24.0)).children(body),
+                ),
         )
         .into_any_element()
 }
@@ -133,7 +120,6 @@ pub(crate) fn render_page_header<H: UiHost + 'static>(
         )
         .child(
             div()
-                
                 .text_size(px(beatseam_viewmodel::tokens::font::XL))
                 .line_height(px(beatseam_viewmodel::tokens::line_height::HEADING))
                 .font_weight(gpui::FontWeight::BOLD)
@@ -224,27 +210,10 @@ pub(crate) fn render_sign_in_form<H: UiHost + 'static>(
     if let Some(error) = &model.error_message {
         children.push(body_text(error.clone(), palette.error));
     }
-    let mut buttons = vec![button(
-        weak,
-        "sign-in-submit",
-        &model.sign_in.label,
-        None,
-        Some(model.sign_in.action.clone()),
-        model.sign_in.enabled,
-        palette,
-        true,
-    )];
+    let mut buttons =
+        vec![button(weak, "sign-in-submit", &model.sign_in.label, None, Some(model.sign_in.action.clone()), model.sign_in.enabled, palette, true)];
     if let Some(cancel) = &model.cancel {
-        buttons.push(button(
-            weak,
-            "sign-in-cancel",
-            &cancel.label,
-            None,
-            Some(cancel.action.clone()),
-            cancel.enabled,
-            palette,
-            false,
-        ));
+        buttons.push(button(weak, "sign-in-cancel", &cancel.label, None, Some(cancel.action.clone()), cancel.enabled, palette, false));
     }
     children.push(div().flex().flex_row().flex_wrap().gap(px(8.0)).children(buttons).into_any_element());
     div().w_full().flex().flex_col().gap(px(12.0)).children(children).into_any_element()

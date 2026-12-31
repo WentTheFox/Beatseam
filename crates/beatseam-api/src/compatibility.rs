@@ -46,12 +46,16 @@ pub fn check_api_compatibility(client_version: u32, server_versions: &[u32]) -> 
     if client_version < newest {
         ApiCompatibility::Incompatible {
             problem: CompatibilityProblem::AppTooOld,
-            message: format!("This server needs a newer version of the app (the app speaks API version {client_version}; the server speaks {described}). Update the app to keep using it."),
+            message: format!(
+                "This server needs a newer version of the app (the app speaks API version {client_version}; the server speaks {described}). Update the app to keep using it."
+            ),
         }
     } else {
         ApiCompatibility::Incompatible {
             problem: CompatibilityProblem::ServerTooOld,
-            message: format!("This server is older than the app (the app speaks API version {client_version}; the server speaks {described}). Update the server, or use an older version of the app."),
+            message: format!(
+                "This server is older than the app (the app speaks API version {client_version}; the server speaks {described}). Update the server, or use an older version of the app."
+            ),
         }
     }
 }
@@ -70,7 +74,6 @@ fn describe_versions(versions: &[u32]) -> String {
     sorted.sort_unstable();
     sorted.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -117,6 +120,9 @@ mod tests {
         let h = |name: &str, v: &str| vec![(name.to_string(), v.to_string())];
         assert_eq!(check_response_compatibility(&[]), ApiCompatibility::Compatible); // an old server: version 1
         assert_eq!(check_response_compatibility(&h("x-beatseam-api-versions", "1")), ApiCompatibility::Compatible);
-        assert!(matches!(check_response_compatibility(&h("X-BEATSEAM-API-VERSIONS", "2")), ApiCompatibility::Incompatible { problem: CompatibilityProblem::AppTooOld, .. }));
+        assert!(matches!(
+            check_response_compatibility(&h("X-BEATSEAM-API-VERSIONS", "2")),
+            ApiCompatibility::Incompatible { problem: CompatibilityProblem::AppTooOld, .. }
+        ));
     }
 }

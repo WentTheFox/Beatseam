@@ -34,10 +34,7 @@ pub struct PrincipalUser {
 
 impl Principal {
     pub fn has_fresh_auth(&self, fresh_auth_ms: i64, now_ms: i64) -> bool {
-        self.kind == PrincipalKind::Session
-            && self
-                .authenticated_at_ms
-                .is_some_and(|at| now_ms - at <= fresh_auth_ms)
+        self.kind == PrincipalKind::Session && self.authenticated_at_ms.is_some_and(|at| now_ms - at <= fresh_auth_ms)
     }
 }
 
@@ -79,11 +76,7 @@ impl UserRow {
 }
 
 pub fn parse_role(role: &str) -> RoleDto {
-    if role.eq_ignore_ascii_case("ADMIN") {
-        RoleDto::Admin
-    } else {
-        RoleDto::User
-    }
+    if role.eq_ignore_ascii_case("ADMIN") { RoleDto::Admin } else { RoleDto::User }
 }
 
 pub fn role_str(role: RoleDto) -> &'static str {
@@ -108,10 +101,7 @@ pub fn ms(ts: Timestamp) -> i64 {
 
 pub fn require_fresh_auth(principal: &Principal, fresh_auth_ms: i64, now_ms: i64) -> Result<(), ApiFailure> {
     if !principal.has_fresh_auth(fresh_auth_ms, now_ms) {
-        return Err(ApiFailure::forbidden_code(
-            "reauth_required",
-            "Please sign in again to do this",
-        ));
+        return Err(ApiFailure::forbidden_code("reauth_required", "Please sign in again to do this"));
     }
     Ok(())
 }

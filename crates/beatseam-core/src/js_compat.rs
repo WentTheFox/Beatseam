@@ -85,18 +85,27 @@ mod tests {
     #[test]
     fn whitespace_is_exactly_the_set_node_reports() {
         // Every BMP code point that `"x".trim() === ""` / `/\s/.test(x)` accepts in Node 24.
-        let expected: Vec<u32> = [0x9, 0xa, 0xb, 0xc, 0xd, 0x20, 0xa0, 0x1680]
-            .into_iter()
-            .chain(0x2000..=0x200a)
-            .chain([0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff])
-            .collect();
+        let expected: Vec<u32> =
+            [0x9, 0xa, 0xb, 0xc, 0xd, 0x20, 0xa0, 0x1680].into_iter().chain(0x2000..=0x200a).chain([0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff]).collect();
         let actual: Vec<u32> = (0..=0xffffu32).filter(|c| char::from_u32(*c).is_some_and(js_is_whitespace)).collect();
         assert_eq!(actual, expected);
     }
 
     #[test]
     fn numbers_print_like_javascript() {
-        for (n, s) in [(0.0, "0"), (-0.0, "0"), (200.0, "200"), (200.5, "200.5"), (0.1 + 0.2, "0.30000000000000004"), (1e-7, "1e-7"), (1.5e-7, "1.5e-7"), (1e21, "1e+21"), (123456789.123, "123456789.123"), (1e20, "100000000000000000000"), (f64::NAN, "null")] {
+        for (n, s) in [
+            (0.0, "0"),
+            (-0.0, "0"),
+            (200.0, "200"),
+            (200.5, "200.5"),
+            (0.1 + 0.2, "0.30000000000000004"),
+            (1e-7, "1e-7"),
+            (1.5e-7, "1.5e-7"),
+            (1e21, "1e+21"),
+            (123456789.123, "123456789.123"),
+            (1e20, "100000000000000000000"),
+            (f64::NAN, "null"),
+        ] {
             assert_eq!(js_number(n), s, "{n}");
         }
     }

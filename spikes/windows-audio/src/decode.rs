@@ -31,19 +31,12 @@ pub fn decode(path: &Path, out_rate: u32, max_secs: f32) -> Result<Decoded, Stri
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
     }
-    let mut format = symphonia::default::get_probe()
-        .probe(&hint, mss, FormatOptions::default(), MetadataOptions::default())
-        .map_err(|e| format!("probe: {e}"))?;
+    let mut format =
+        symphonia::default::get_probe().probe(&hint, mss, FormatOptions::default(), MetadataOptions::default()).map_err(|e| format!("probe: {e}"))?;
     let track = format.default_track(TrackType::Audio).ok_or("no audio track")?;
     let track_id = track.id;
-    let params = track
-        .codec_params
-        .as_ref()
-        .and_then(|p| p.audio())
-        .ok_or("not an audio track")?;
-    let mut decoder = symphonia::default::get_codecs()
-        .make_audio_decoder(params, &AudioDecoderOptions::default())
-        .map_err(|e| format!("decoder: {e}"))?;
+    let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or("not an audio track")?;
+    let mut decoder = symphonia::default::get_codecs().make_audio_decoder(params, &AudioDecoderOptions::default()).map_err(|e| format!("decoder: {e}"))?;
 
     let mut interleaved: Vec<f32> = Vec::new();
     let mut scratch: Vec<f32> = Vec::new();
@@ -83,12 +76,7 @@ pub fn decode(path: &Path, out_rate: u32, max_secs: f32) -> Result<Decoded, Stri
     }
 
     let frames = if source_rate == out_rate { stereo } else { resample_linear(&stereo, source_rate, out_rate) };
-    Ok(Decoded {
-        frames: Arc::new(frames),
-        source_rate,
-        source_channels: channels,
-        decode_ms: started.elapsed().as_millis(),
-    })
+    Ok(Decoded { frames: Arc::new(frames), source_rate, source_channels: channels, decode_ms: started.elapsed().as_millis() })
 }
 
 fn resample_linear(input: &[[f32; 2]], from: u32, to: u32) -> Vec<[f32; 2]> {

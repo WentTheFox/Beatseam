@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use beatseam_viewmodel::Icon;
-use gpui::{AnyElement, Image, ImageFormat, IntoElement, ObjectFit, Rgba, SharedString, div, img, px, svg};
 use gpui::prelude::*;
+use gpui::{AnyElement, Image, ImageFormat, IntoElement, ObjectFit, Rgba, SharedString, div, img, px, svg};
 
 use crate::icons;
 use crate::theme::Palette;
@@ -79,11 +79,7 @@ pub fn cover_art(uri: Option<&str>, size: f32, round: bool, palette: &Palette) -
         decode_data_uri(&uri).map(|(format, bytes)| Arc::new(Image::from_bytes(format, bytes)))
     });
     let base = match image {
-        Some(image) => img(image)
-            .w(px(size))
-            .h(px(size))
-            .object_fit(ObjectFit::Cover)
-            .into_any_element(),
+        Some(image) => img(image).w(px(size)).h(px(size)).object_fit(ObjectFit::Cover).into_any_element(),
         None => div()
             .size(px(size))
             .flex()

@@ -141,7 +141,17 @@ impl MixerCore {
     pub fn add_voice(&mut self, audio: Arc<DecodedAudio>) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
-        self.voices.push(Voice { id, audio, start_frame: None, position: 0.0, cursor: PcmCursor::default(), starved: false, gain: Param::new(1.0), rate: 1.0, stop_frame: None });
+        self.voices.push(Voice {
+            id,
+            audio,
+            start_frame: None,
+            position: 0.0,
+            cursor: PcmCursor::default(),
+            starved: false,
+            gain: Param::new(1.0),
+            rate: 1.0,
+            stop_frame: None,
+        });
         id
     }
 
@@ -279,7 +289,9 @@ impl MixerCore {
             }
             !finished
         });
-        if self.ended.len() > before && let Some(notify) = &self.on_ended {
+        if self.ended.len() > before
+            && let Some(notify) = &self.on_ended
+        {
             notify();
         }
     }
@@ -386,7 +398,10 @@ mod tests {
     fn a_curve_interpolates_between_its_samples_and_holds_its_last_value() {
         let mut p = Param::new(1.0);
         p.curve(&[0.0, 1.0, 0.0], 10.0, 2.0);
-        assert_eq!((p.value_at(9.0), p.value_at(10.0), p.value_at(10.5), p.value_at(11.0), p.value_at(11.5), p.value_at(12.0), p.value_at(50.0)), (1.0, 0.0, 0.5, 1.0, 0.5, 0.0, 0.0));
+        assert_eq!(
+            (p.value_at(9.0), p.value_at(10.0), p.value_at(10.5), p.value_at(11.0), p.value_at(11.5), p.value_at(12.0), p.value_at(50.0)),
+            (1.0, 0.0, 0.5, 1.0, 0.5, 0.0, 0.0)
+        );
     }
 
     #[test]
@@ -418,7 +433,11 @@ mod tests {
         let id = core.add_voice(audio(100, 1.0, 1.0, 10));
         core.schedule_start(id, 0.0, 0.0).unwrap();
         assert_eq!(render(&mut core, 1)[0], 1.0);
-        assert!(core.schedule_start(id, f64::NAN, 0.0).is_err() && core.schedule_start(id, 0.0, f64::INFINITY).is_err() && core.schedule_start(id, 0.0, -1.0).is_err());
+        assert!(
+            core.schedule_start(id, f64::NAN, 0.0).is_err()
+                && core.schedule_start(id, 0.0, f64::INFINITY).is_err()
+                && core.schedule_start(id, 0.0, -1.0).is_err()
+        );
     }
 
     #[test]
@@ -513,7 +532,11 @@ mod tests {
     fn rendering_is_independent_of_the_buffer_size() {
         let make = || {
             let mut core = MixerCore::new(100);
-            let a = core.add_voice(Arc::new(DecodedAudio { sample_rate: 100, channel_data: vec![(0..300).map(|i| (i as f32 * 0.01).sin()).collect(), vec![0.25; 300]], stream: None }));
+            let a = core.add_voice(Arc::new(DecodedAudio {
+                sample_rate: 100,
+                channel_data: vec![(0..300).map(|i| (i as f32 * 0.01).sin()).collect(), vec![0.25; 300]],
+                stream: None,
+            }));
             let b = core.add_voice(audio(100, 0.1, 0.2, 200));
             core.schedule_start(a, 0.0, 0.0).unwrap();
             core.schedule_start(b, 1.0, 0.0).unwrap();

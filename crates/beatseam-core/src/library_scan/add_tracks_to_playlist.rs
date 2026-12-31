@@ -23,7 +23,13 @@ pub enum AddPosition {
 /// aren't already in any playlist, so a duplicate here would mean the library was rescanned out from under the dialog.
 ///
 /// Requires `FileAccess::write_file_text`.
-pub async fn add_tracks_to_playlist<F: FileAccess>(file_access: &F, root_id: &str, playlist: &PlaylistRecord, tracks_to_add: &[TrackRecord], position: AddPosition) -> Result<(), LibraryError> {
+pub async fn add_tracks_to_playlist<F: FileAccess>(
+    file_access: &F,
+    root_id: &str,
+    playlist: &PlaylistRecord,
+    tracks_to_add: &[TrackRecord],
+    position: AddPosition,
+) -> Result<(), LibraryError> {
     if tracks_to_add.is_empty() {
         return Ok(());
     }
@@ -60,7 +66,14 @@ mod tests {
     #[test]
     fn appends_tracks_to_the_end_relative_to_the_playlist_files_own_location() {
         let fa = MemoryFileAccess::new([("Mixes/Party.m3u8", "#EXTM3U\nTrack A.mp3")]);
-        block_on(add_tracks_to_playlist(&fa, "root-1", &playlist("Mixes/Party.m3u8", "Party"), &[track("Mixes/Track B.mp3"), track("Loose/Track C.mp3")], AddPosition::End)).unwrap();
+        block_on(add_tracks_to_playlist(
+            &fa,
+            "root-1",
+            &playlist("Mixes/Party.m3u8", "Party"),
+            &[track("Mixes/Track B.mp3"), track("Loose/Track C.mp3")],
+            AddPosition::End,
+        ))
+        .unwrap();
         assert_eq!(raw_paths(&fa, "Mixes/Party.m3u8"), ["Track A.mp3", "./Track B.mp3", "../Loose/Track C.mp3"]);
     }
 

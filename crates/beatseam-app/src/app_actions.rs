@@ -82,7 +82,16 @@ where
         let (id, now) = (self.next_notification_id(), self.cfg().runtime.now_ms());
         let (title, detail) = (title.to_owned(), detail.map(str::to_owned));
         self.cfg().store.dispatch(move |s| {
-            s.notifications.error_added(NotificationEntry { id, kind: NotificationKind::Error, title, detail, created_at: now, progress: None, action_label: None, status: None });
+            s.notifications.error_added(NotificationEntry {
+                id,
+                kind: NotificationKind::Error,
+                title,
+                detail,
+                created_at: now,
+                progress: None,
+                action_label: None,
+                status: None,
+            });
         });
     }
 
@@ -144,7 +153,13 @@ where
         let player = &self.cfg().player;
         player.set_shuffle(remote.shuffle_enabled);
         player.set_loop_mode(remote.loop_mode);
-        player.set_playlist(playlist.track_file_ids.clone(), Some(&remote.current_track_file_id), beatseam_core::playback::PlaylistOptions { playlist_id: Some(playlist.id.clone()), shuffle_order: remote.shuffle_order.clone() }).await;
+        player
+            .set_playlist(
+                playlist.track_file_ids.clone(),
+                Some(&remote.current_track_file_id),
+                beatseam_core::playback::PlaylistOptions { playlist_id: Some(playlist.id.clone()), shuffle_order: remote.shuffle_order.clone() },
+            )
+            .await;
         if remote.position_seconds > 1.0 {
             player.seek(remote.position_seconds);
         }
@@ -181,9 +196,17 @@ where
     pub fn show_now_playing(&self, callbacks: &PlaylistActionCallbacks) {
         let Some(playing) = self.cfg().store.read(|s| s.navigation.playing_context.clone()) else { return };
         let id = now_playing_playlist_id(&playing.root.id);
-        let playlist = PlaylistRecord { id: id.clone(), root_id: playing.root.id.clone(), file_id: id, name: "Now Playing".into(), track_file_ids: self.cfg().player.get_shuffle_order().unwrap_or_else(|| playing.playlist.track_file_ids.clone()) };
+        let playlist = PlaylistRecord {
+            id: id.clone(),
+            root_id: playing.root.id.clone(),
+            file_id: id,
+            name: "Now Playing".into(),
+            track_file_ids: self.cfg().player.get_shuffle_order().unwrap_or_else(|| playing.playlist.track_file_ids.clone()),
+        };
         let (root_id, shown) = (playing.root.id.clone(), playlist.clone());
-        self.cfg().store.dispatch(move |s| s.navigation.playlist_screen_opened(PlaylistContext { root: playing.root, playlist: shown, tracks: playing.tracks }));
+        self.cfg()
+            .store
+            .dispatch(move |s| s.navigation.playlist_screen_opened(PlaylistContext { root: playing.root, playlist: shown, tracks: playing.tracks }));
         callbacks.opened(&playlist, &root_id);
     }
 
@@ -199,9 +222,17 @@ where
             return;
         }
         let Some(root) = self.cfg().store.read(|s| s.library.granted_roots.iter().find(|r| r.id == root_id).cloned()) else { return };
-        let empty = PlaylistRecord { id: playlist_id.clone(), root_id: root_id.to_owned(), file_id: playlist_id, name: "Songs not in a playlist".into(), track_file_ids: Vec::new() };
+        let empty = PlaylistRecord {
+            id: playlist_id.clone(),
+            root_id: root_id.to_owned(),
+            file_id: playlist_id,
+            name: "Songs not in a playlist".into(),
+            track_file_ids: Vec::new(),
+        };
         let (screen_root, screen_playlist) = (root.clone(), empty.clone());
-        self.cfg().store.dispatch(move |s| s.navigation.playlist_screen_opened(PlaylistContext { root: screen_root, playlist: screen_playlist, tracks: Vec::new() }));
+        self.cfg()
+            .store
+            .dispatch(move |s| s.navigation.playlist_screen_opened(PlaylistContext { root: screen_root, playlist: screen_playlist, tracks: Vec::new() }));
         callbacks.opened(&empty, &root.id);
         let request_id = {
             let id = Rc::new(std::cell::Cell::new(0));
@@ -248,7 +279,9 @@ where
                 }
                 return Ok(true);
             }
-            move_playlist_tracks(&*self.cfg().file_access, &root.id, &playlist, &tracks_by_id, moving_file_ids, anchor_file_id, to_position(position)).await.map_err(|e| e.to_string())?;
+            move_playlist_tracks(&*self.cfg().file_access, &root.id, &playlist, &tracks_by_id, moving_file_ids, anchor_file_id, to_position(position))
+                .await
+                .map_err(|e| e.to_string())?;
             Ok(false)
         }
         .await;

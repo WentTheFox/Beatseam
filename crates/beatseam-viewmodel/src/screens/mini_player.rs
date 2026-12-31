@@ -57,7 +57,8 @@ pub fn build_mini_player(state: &AppState, live: &PlaylistPlayerState, extras: &
         volume_max: 1.0,
         disabled,
         open_now_playing: Action::OpenNowPlaying,
-        play_pause: Control::icon(if is_playing { Icon::Pause } else { Icon::Play }, if is_playing { "Pause" } else { "Play" }, Action::PlayPause).enabled(!disabled),
+        play_pause: Control::icon(if is_playing { Icon::Pause } else { Icon::Play }, if is_playing { "Pause" } else { "Play" }, Action::PlayPause)
+            .enabled(!disabled),
         previous: Control::icon(Icon::SkipPrevious, "Previous", Action::PreviousTrack).enabled(!disabled),
         next: Control::icon(Icon::SkipNext, "Next", Action::NextTrack).enabled(!disabled),
         max_width: crate::tokens::spacing::MINI_PLAYER_MAX_WIDTH,

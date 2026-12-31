@@ -72,7 +72,13 @@ pub struct PreloadScheduler<R> {
 
 impl<R: Runtime + 'static> PreloadScheduler<R> {
     pub fn new(runtime: Arc<R>, options: PreloadSchedulerOptions) -> Self {
-        Self { decode: options.decode, on_give_up: options.on_give_up, retry_thresholds_seconds: options.retry_thresholds_seconds, runtime, state: Arc::new(Mutex::new(State::default())) }
+        Self {
+            decode: options.decode,
+            on_give_up: options.on_give_up,
+            retry_thresholds_seconds: options.retry_thresholds_seconds,
+            runtime,
+            state: Arc::new(Mutex::new(State::default())),
+        }
     }
 
     pub fn tick(&self, info: &PreloadTickInfo) {
@@ -158,7 +164,8 @@ impl<R: Runtime + 'static> PreloadScheduler<R> {
     /// Begins a decode (the call itself happens now; the wait for it happens in the background).
     fn start(&self, file_id: &str, nearest: bool) {
         let future = (self.decode)(file_id);
-        let (state, runtime, give_up, thresholds, id) = (self.state.clone(), self.runtime.clone(), self.on_give_up.clone(), self.retry_thresholds_seconds.len(), file_id.to_owned());
+        let (state, runtime, give_up, thresholds, id) =
+            (self.state.clone(), self.runtime.clone(), self.on_give_up.clone(), self.retry_thresholds_seconds.len(), file_id.to_owned());
         self.runtime.spawn(Box::pin(async move {
             let result = future.await;
             let mut gave_up = false;
@@ -181,10 +188,9 @@ impl<R: Runtime + 'static> PreloadScheduler<R> {
                 }
                 state.loading.remove(&id);
             }
-            if gave_up
-                && let Some(give_up) = give_up {
-                    give_up(&id);
-                }
+            if gave_up && let Some(give_up) = give_up {
+                give_up(&id);
+            }
         }));
     }
 }

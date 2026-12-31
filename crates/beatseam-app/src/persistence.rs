@@ -136,13 +136,20 @@ mod tests {
         let mut state = PersistenceState::default();
         state.playback_state_read(Some(PlaybackState { playlist_id: Some("p".into()), volume: 0.8, ..default_playback_state() }));
         state.playback_patched(&PlaybackPatch { position_seconds: Some(42.0), shuffle_order: Some(Some(vec!["a".into()])), ..Default::default() });
-        assert_eq!((state.state.playlist_id.as_deref(), state.state.volume, state.state.position_seconds, state.state.shuffle_order.clone()), (Some("p"), 0.8, 42.0, Some(vec!["a".to_string()])));
+        assert_eq!(
+            (state.state.playlist_id.as_deref(), state.state.volume, state.state.position_seconds, state.state.shuffle_order.clone()),
+            (Some("p"), 0.8, 42.0, Some(vec!["a".to_string()]))
+        );
     }
 
     #[test]
     fn a_patch_can_clear_a_nullable_field() {
         let mut state = PersistenceState::default();
-        state.playback_state_read(Some(PlaybackState { current_track_file_id: Some("t".into()), shuffle_order: Some(vec!["t".into()]), ..default_playback_state() }));
+        state.playback_state_read(Some(PlaybackState {
+            current_track_file_id: Some("t".into()),
+            shuffle_order: Some(vec!["t".into()]),
+            ..default_playback_state()
+        }));
         state.playback_patched(&PlaybackPatch { current_track_file_id: Some(None), shuffle_order: Some(None), ..Default::default() });
         assert_eq!((state.state.current_track_file_id, state.state.shuffle_order), (None, None));
     }

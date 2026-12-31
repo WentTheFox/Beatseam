@@ -9,8 +9,8 @@ use ring::signature::{ECDSA_P256_SHA256_ASN1, ECDSA_P384_SHA384_ASN1, ED25519, U
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 use webauthn_rs::prelude::{
-    COSEAlgorithm, COSEKey, COSEKeyType, Credential, PasskeyRegistration, PublicKeyCredential,
-    RegisterPublicKeyCredential, Url, Uuid, Webauthn, WebauthnBuilder,
+    COSEAlgorithm, COSEKey, COSEKeyType, Credential, PasskeyRegistration, PublicKeyCredential, RegisterPublicKeyCredential, Url, Uuid, Webauthn,
+    WebauthnBuilder,
 };
 
 use crate::api_error::ApiFailure;
@@ -46,26 +46,17 @@ fn webauthn_for(auth: &AuthService, request: &Request) -> Result<Webauthn, ApiFa
     let origin_text = auth.config().request_origin(request);
     let rp_id = auth.config().rp_id(request);
     let origin = Url::parse(&origin_text).map_err(|_| ApiFailure::bad_request("Invalid request origin"))?;
-    let builder = WebauthnBuilder::new(&rp_id, &origin)
-        .map_err(|_| ApiFailure::bad_request("Invalid WebAuthn configuration"))?
-        .rp_name(auth.config().rp_name);
-    builder
-        .build()
-        .map_err(|_| ApiFailure::bad_request("Invalid WebAuthn configuration"))
+    let builder = WebauthnBuilder::new(&rp_id, &origin).map_err(|_| ApiFailure::bad_request("Invalid WebAuthn configuration"))?.rp_name(auth.config().rp_name);
+    builder.build().map_err(|_| ApiFailure::bad_request("Invalid WebAuthn configuration"))
 }
 
 /// Reads and deletes a challenge in one step; missing, wrong-purpose and expired challenges are all 400s.
 async fn take_challenge(id: &str, purpose: &str) -> Result<(String, Option<Value>), ApiFailure> {
-    let row = db::query!(
-        "SELECT purpose, challenge, data, expires_at FROM auth_challenges WHERE id = {id}"
-    )
-    .select_one_as::<CredentialChallengeRow>()
-    .await
-    .map_err(|error| ApiFailure::bad_request(error.to_string()))?;
-    let affected = db::query!("DELETE FROM auth_challenges WHERE id = {id}")
-        .delete()
+    let row = db::query!("SELECT purpose, challenge, data, expires_at FROM auth_challenges WHERE id = {id}")
+        .select_one_as::<CredentialChallengeRow>()
         .await
         .map_err(|error| ApiFailure::bad_request(error.to_string()))?;
+    let affected = db::query!("DELETE FROM auth_challenges WHERE id = {id}").delete().await.map_err(|error| ApiFailure::bad_request(error.to_string()))?;
     let expired = "That request expired; start again";
     let Some(row) = row else {
         return Err(ApiFailure::bad_request(expired));
@@ -105,21 +96,14 @@ pub async fn registration_options(auth: &AuthService, user_id: &str, request: &R
             selection.insert("userVerification".to_owned(), Value::String("required".to_owned()));
         }
     }
-    let credentials = auth
-        .fetch_credentials_for_user(user_id)
-        .await
-        .map_err(|error| ApiFailure::bad_request(error.to_string()))?;
-    let exclude: Vec<Value> = credentials
-        .into_iter()
-        .map(|(id, transports)| json!({ "type": "public-key", "id": id, "transports": transports }))
-        .collect();
+    let credentials = auth.fetch_credentials_for_user(user_id).await.map_err(|error| ApiFailure::bad_request(error.to_string()))?;
+    let exclude: Vec<Value> = credentials.into_iter().map(|(id, transports)| json!({ "type": "public-key", "id": id, "transports": transports })).collect();
     if let Some(object) = options.as_object_mut() {
         object.insert("excludeCredentials".to_owned(), Value::Array(exclude));
     }
 
     let id = format!("reg:{user_id}");
-    let data = serde_json::to_value(&registration)
-        .map_err(|_| ApiFailure::bad_request("Could not serialize registration state"))?;
+    let data = serde_json::to_value(&registration).map_err(|_| ApiFailure::bad_request("Could not serialize registration state"))?;
     let expires_at = dt(clock::now_ms() + CHALLENGE_TTL_MS);
     let challenge_column = challenge.clone();
     let user_id_owned = user_id.to_owned();
@@ -147,17 +131,14 @@ pub async fn verify_registration(
     let Some(state_value) = data else {
         return Err(ApiFailure::bad_request("That request expired; start again"));
     };
-    let state: PasskeyRegistration = serde_json::from_value(state_value)
-        .map_err(|_| ApiFailure::bad_request("That request expired; start again"))?;
-    let credential_response: RegisterPublicKeyCredential = serde_json::from_value(Value::Object(response))
-        .map_err(|_| ApiFailure::bad_request("That passkey could not be verified"))?;
+    let state: PasskeyRegistration = serde_json::from_value(state_value).map_err(|_| ApiFailure::bad_request("That request expired; start again"))?;
+    let credential_response: RegisterPublicKeyCredential =
+        serde_json::from_value(Value::Object(response)).map_err(|_| ApiFailure::bad_request("That passkey could not be verified"))?;
     let webauthn = webauthn_for(auth, request)?;
-    let passkey = webauthn
-        .finish_passkey_registration(&credential_response, &state)
-        .map_err(|error| {
-            tracing::warn!("Passkey registration failed for {user_id}: {error}");
-            ApiFailure::bad_request("That passkey could not be verified")
-        })?;
+    let passkey = webauthn.finish_passkey_registration(&credential_response, &state).map_err(|error| {
+        tracing::warn!("Passkey registration failed for {user_id}: {error}");
+        ApiFailure::bad_request("That passkey could not be verified")
+    })?;
     let credential: Credential = passkey.into();
     let credential_id = base64_url_encode(&credential.cred_id);
     let existing: Option<String> = db::query!("SELECT id FROM credentials WHERE id = {credential_id}")
@@ -264,15 +245,9 @@ fn encode_cose_key(key: &COSEKey) -> Vec<u8> {
 
 pub async fn authentication_options(auth: &AuthService, request: &Request) -> Result<Value, ApiFailure> {
     let webauthn = webauthn_for(auth, request)?;
-    let (rcr, _authentication) = webauthn
-        .start_passkey_authentication(&[])
-        .map_err(|_| ApiFailure::bad_request("Could not start passkey sign-in"))?;
+    let (rcr, _authentication) = webauthn.start_passkey_authentication(&[]).map_err(|_| ApiFailure::bad_request("Could not start passkey sign-in"))?;
     let options = serde_json::to_value(&rcr.public_key).map_err(|_| ApiFailure::bad_request("Could not build options"))?;
-    let challenge = options
-        .get("challenge")
-        .and_then(Value::as_str)
-        .ok_or_else(|| ApiFailure::bad_request("Could not build options"))?
-        .to_owned();
+    let challenge = options.get("challenge").and_then(Value::as_str).ok_or_else(|| ApiFailure::bad_request("Could not build options"))?.to_owned();
     let challenge_id = generate_token(32);
     let id = hash_token(&challenge_id);
     let expires_at = dt(clock::now_ms() + CHALLENGE_TTL_MS);
@@ -296,11 +271,7 @@ pub async fn verify_authentication(
     let id = hash_token(challenge_id);
     let (challenge, _data) = take_challenge(&id, AUTHENTICATION).await?;
     let response_value = Value::Object(response);
-    let credential_id = response_value
-        .get("id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
+    let credential_id = response_value.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
     let reject = |why: &str| -> ApiFailure {
         tracing::warn!("Failed passkey sign-in from {}: {why}", meta.ip);
         ApiFailure::unauthorized(INVALID_CREDENTIALS)
@@ -356,26 +327,17 @@ pub async fn verify_authentication(
     let mut verification_data = Vec::with_capacity(auth_data.len() + client_hash.len());
     verification_data.extend_from_slice(auth_data);
     verification_data.extend_from_slice(&client_hash);
-    verify_assertion_signature(&stored.public_key, &verification_data, &parsed.response.signature)
-        .map_err(|_| reject("signature not verified"))?;
+    verify_assertion_signature(&stored.public_key, &verification_data, &parsed.response.signature).map_err(|_| reject("signature not verified"))?;
     let backed_up = flags & 0x10 != 0;
     let last_used_at = dt(clock::now_ms());
     let stored_counter = counter;
-    db::query!(
-        "UPDATE credentials SET counter = {stored_counter}, backed_up = {backed_up}, last_used_at = {last_used_at} WHERE id = {credential_id}"
-    )
-    .update()
-    .await
-    .map_err(|_| reject("could not update credential"))?;
+    db::query!("UPDATE credentials SET counter = {stored_counter}, backed_up = {backed_up}, last_used_at = {last_used_at} WHERE id = {credential_id}")
+        .update()
+        .await
+        .map_err(|_| reject("could not update credential"))?;
     tracing::info!("\"{}\" signed in with a passkey", stored.username);
-    let session = auth
-        .create_session(&stored.user_id, &meta)
-        .await
-        .map_err(|_| reject("could not create session"))?;
-    let user = auth
-        .principal_user(&stored.user_id)
-        .await
-        .map_err(|_| reject("could not load user"))?;
+    let session = auth.create_session(&stored.user_id, &meta).await.map_err(|_| reject("could not create session"))?;
+    let user = auth.principal_user(&stored.user_id).await.map_err(|_| reject("could not load user"))?;
     Ok((user, session))
 }
 
@@ -385,20 +347,12 @@ fn verify_assertion_signature(public_key: &[u8], data: &[u8], signature: &[u8]) 
     match (&key.type_, &key.key) {
         (COSEAlgorithm::ES256, COSEKeyType::EC_EC2(ec)) => verify_ec(&ECDSA_P256_SHA256_ASN1, &ec.x, &ec.y, data, signature),
         (COSEAlgorithm::ES384, COSEKeyType::EC_EC2(ec)) => verify_ec(&ECDSA_P384_SHA384_ASN1, &ec.x, &ec.y, data, signature),
-        (COSEAlgorithm::EDDSA, COSEKeyType::EC_OKP(okp)) => {
-            UnparsedPublicKey::new(&ED25519, &okp.x).verify(data, signature).map_err(|_| ())
-        }
+        (COSEAlgorithm::EDDSA, COSEKeyType::EC_OKP(okp)) => UnparsedPublicKey::new(&ED25519, &okp.x).verify(data, signature).map_err(|_| ()),
         _ => Err(()),
     }
 }
 
-fn verify_ec(
-    algorithm: &'static ring::signature::EcdsaVerificationAlgorithm,
-    x: &[u8],
-    y: &[u8],
-    data: &[u8],
-    signature: &[u8],
-) -> Result<(), ()> {
+fn verify_ec(algorithm: &'static ring::signature::EcdsaVerificationAlgorithm, x: &[u8], y: &[u8], data: &[u8], signature: &[u8]) -> Result<(), ()> {
     let mut point = Vec::with_capacity(1 + x.len() + y.len());
     point.push(0x04);
     point.extend_from_slice(x);
@@ -454,15 +408,11 @@ pub async fn remove(user_id: &str, credential_id: &str) -> laravel::Result<()> {
     let user_id_owned = user_id.to_owned();
     let credential_id_owned = credential_id.to_owned();
     db::transaction(async |_tx| {
-        db::query!("SELECT pg_advisory_xact_lock(hashtext({user_id_owned}))")
-            .statement()
-            .await?;
-        let owned: Option<String> = db::query!(
-            "SELECT id FROM credentials WHERE id = {credential_id_owned} AND user_id = {user_id_owned}"
-        )
-        .select_one_as::<ExistingCredentialRow>()
-        .await?
-        .map(|row| row.id);
+        db::query!("SELECT pg_advisory_xact_lock(hashtext({user_id_owned}))").statement().await?;
+        let owned: Option<String> = db::query!("SELECT id FROM credentials WHERE id = {credential_id_owned} AND user_id = {user_id_owned}")
+            .select_one_as::<ExistingCredentialRow>()
+            .await?
+            .map(|row| row.id);
         if owned.is_none() {
             return Err(ApiFailure::not_found("No such passkey").into());
         }
@@ -471,16 +421,11 @@ pub async fn remove(user_id: &str, credential_id: &str) -> laravel::Result<()> {
             password_hash: Option<String>,
             totp_enabled_at: Option<Timestamp>,
         }
-        let user = db::query!(
-            "SELECT password_hash, totp_enabled_at FROM users WHERE id = {user_id_owned}"
-        )
-        .select_one_as::<UserCredentialState>()
-        .await?
-        .ok_or_else(|| ApiFailure::not_found("No such passkey"))?;
-        let count: i64 = db::query!("SELECT count(*) FROM credentials WHERE user_id = {user_id_owned}")
-            .scalar::<i64>()
+        let user = db::query!("SELECT password_hash, totp_enabled_at FROM users WHERE id = {user_id_owned}")
+            .select_one_as::<UserCredentialState>()
             .await?
-            .unwrap_or(0);
+            .ok_or_else(|| ApiFailure::not_found("No such passkey"))?;
+        let count: i64 = db::query!("SELECT count(*) FROM credentials WHERE user_id = {user_id_owned}").scalar::<i64>().await?.unwrap_or(0);
         let password_and_totp = user.password_hash.is_some() && user.totp_enabled_at.is_some();
         if count <= 1 && !password_and_totp {
             return Err(ApiFailure::conflict("This is your only way to sign in; add another before removing it").into());

@@ -24,15 +24,21 @@ fn main() {
         eprintln!("size mismatch: {:?} vs {:?}", ia.dimensions(), ib.dimensions());
         std::process::exit(2);
     }
-    let gray = image_compare::gray_similarity_structure(&Algorithm::MSSIMSimple, &image::DynamicImage::ImageRgb8(ia.clone()).to_luma8(), &image::DynamicImage::ImageRgb8(ib.clone()).to_luma8()).expect("gray ssim");
+    let gray = image_compare::gray_similarity_structure(
+        &Algorithm::MSSIMSimple,
+        &image::DynamicImage::ImageRgb8(ia.clone()).to_luma8(),
+        &image::DynamicImage::ImageRgb8(ib.clone()).to_luma8(),
+    )
+    .expect("gray ssim");
     let rgb = image_compare::rgb_hybrid_compare(&ia, &ib).expect("rgb hybrid");
     println!("SSIM (gray, MSSIM): {:.4}", gray.score);
     println!("hybrid RGB score:   {:.4}", rgb.score);
     rgb.image.to_color_map().save(&diff).expect("save diff");
     println!("wrote {diff}");
     if let Some(min) = min
-        && gray.score < min {
-            eprintln!("FAIL: {:.4} < {min}", gray.score);
-            std::process::exit(1);
-        }
+        && gray.score < min
+    {
+        eprintln!("FAIL: {:.4} < {min}", gray.score);
+        std::process::exit(1);
+    }
 }

@@ -23,10 +23,7 @@ async fn clock_now() -> Json<Value> {
 
 async fn set_clock(request: Request) -> laravel::Result<Json<Value>> {
     let body: Value = request.json()?;
-    let now_ms = body
-        .get("nowMs")
-        .and_then(Value::as_i64)
-        .or_abort(400)?;
+    let now_ms = body.get("nowMs").and_then(Value::as_i64).or_abort(400)?;
     crate::clock::set_test_now_ms(now_ms);
 
     Ok(Json(json!({ "nowMs": now_ms })))

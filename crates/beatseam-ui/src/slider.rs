@@ -4,14 +4,11 @@
 use std::rc::Rc;
 
 use gpui::{
-    AccessibleAction, App, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent,
-    Orientation, Pixels, Role, Rgba, SharedString, Window, actions, canvas, div, prelude::*, px, relative,
+    AccessibleAction, App, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, Orientation, Pixels, Rgba,
+    Role, SharedString, Window, actions, canvas, div, prelude::*, px, relative,
 };
 
-actions!(
-    slider,
-    [SliderLeft, SliderRight, SliderHome, SliderEnd]
-);
+actions!(slider, [SliderLeft, SliderRight, SliderHome, SliderEnd]);
 
 pub fn bind_slider_keys(cx: &mut App) {
     cx.bind_keys([
@@ -96,11 +93,7 @@ impl Slider {
     }
 
     fn fraction(&self) -> f32 {
-        if self.max > self.min {
-            ((self.value - self.min) / (self.max - self.min)).clamp(0.0, 1.0) as f32
-        } else {
-            0.0
-        }
+        if self.max > self.min { ((self.value - self.min) / (self.max - self.min)).clamp(0.0, 1.0) as f32 } else { 0.0 }
     }
 
     fn step(&self) -> f64 {
@@ -162,8 +155,14 @@ impl Render for Slider {
             .track_focus(&self.focus_handle)
             .key_context("Slider")
             .when(!enabled, |d| d.opacity(0.45))
-            .on_action(cx.listener(|s, _: &SliderLeft, _, cx| { let step = s.step(); s.nudge(-step, cx) }))
-            .on_action(cx.listener(|s, _: &SliderRight, _, cx| { let step = s.step(); s.nudge(step, cx) }))
+            .on_action(cx.listener(|s, _: &SliderLeft, _, cx| {
+                let step = s.step();
+                s.nudge(-step, cx)
+            }))
+            .on_action(cx.listener(|s, _: &SliderRight, _, cx| {
+                let step = s.step();
+                s.nudge(step, cx)
+            }))
             .on_action(cx.listener(|s, _: &SliderHome, _, cx| {
                 let min = s.min;
                 s.commit(min, cx)
@@ -176,15 +175,13 @@ impl Render for Slider {
                 inc.update(cx, |s, cx| {
                     let step = s.step();
                     s.nudge(step, cx);
-                })
-                ;
+                });
             })
             .on_a11y_action(AccessibleAction::Decrement, move |_, _, cx| {
                 dec.update(cx, |s, cx| {
                     let step = s.step();
                     s.nudge(-step, cx);
-                })
-                ;
+                });
             })
             .on_mouse_down(
                 MouseButton::Left,
@@ -202,10 +199,7 @@ impl Render for Slider {
                     s.set_from_x(e.position.x, cx);
                 }
             }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|s, _, _, _| s.dragging = false),
-            )
+            .on_mouse_up(MouseButton::Left, cx.listener(|s, _, _, _| s.dragging = false))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|s, _, _, _| s.dragging = false))
             .w_full()
             .h(px(24.0))
@@ -218,12 +212,16 @@ impl Render for Slider {
                     .h(px(4.0))
                     .rounded(px(2.0))
                     .bg(self.track)
-                    .child(canvas(
-                        move |bounds, _, cx| {
-                            measure.update(cx, |s, _| s.bounds = bounds);
-                        },
-                        |_, _, _, _| (),
-                    ).absolute().size_full())
+                    .child(
+                        canvas(
+                            move |bounds, _, cx| {
+                                measure.update(cx, |s, _| s.bounds = bounds);
+                            },
+                            |_, _, _, _| (),
+                        )
+                        .absolute()
+                        .size_full(),
+                    )
                     .child(div().h(px(4.0)).w(relative(fraction)).rounded(px(2.0)).bg(self.accent)),
             )
     }

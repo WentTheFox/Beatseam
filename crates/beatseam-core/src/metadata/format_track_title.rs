@@ -14,11 +14,28 @@ mod tests {
     use super::*;
 
     fn track() -> TrackRecord {
-        TrackRecord { file_id: "f".into(), root_id: "r".into(), relative_path: "Dir/file name.mp3".into(), size_bytes: 1, last_modified_ms: 1.0, missing: false }
+        TrackRecord {
+            file_id: "f".into(),
+            root_id: "r".into(),
+            relative_path: "Dir/file name.mp3".into(),
+            size_bytes: 1,
+            last_modified_ms: 1.0,
+            missing: false,
+        }
     }
 
     fn meta(title: Option<&str>, artists: &[&str]) -> TrackMetadata {
-        TrackMetadata { file_id: "f".into(), title: title.map(str::to_owned), artists: artists.iter().map(|a| a.to_string()).collect(), album: None, duration_seconds: None, size_bytes: 1, last_modified_ms: 1.0, parser_version: 1, content_hash: None }
+        TrackMetadata {
+            file_id: "f".into(),
+            title: title.map(str::to_owned),
+            artists: artists.iter().map(|a| a.to_string()).collect(),
+            album: None,
+            duration_seconds: None,
+            size_bytes: 1,
+            last_modified_ms: 1.0,
+            parser_version: 1,
+            content_hash: None,
+        }
     }
 
     #[test]

@@ -29,7 +29,9 @@ pub use fast_display::{FastDisplay, compute_fast_display};
 pub use library::{LibraryRootData, LibraryState, RootWithLibrary};
 pub use live_playback::LivePlayback;
 pub use navigation::{CreatePlaylistTarget, EditingPlaylistFile, NavigationState, PlaylistContext, ScreenState};
-pub use notifications::{NotificationActions, NotificationEntry, NotificationKind, NotificationProgress, NotificationStatus, NotificationsState, ProgressUpsert};
+pub use notifications::{
+    NotificationActions, NotificationEntry, NotificationKind, NotificationProgress, NotificationStatus, NotificationsState, ProgressUpsert,
+};
 pub use persistence::{PersistenceState, PlaybackPatch, default_playback_state};
 pub use playback::{CoarsePlayback, PlaybackSliceState};
 pub use restore::{RESTORING_STEPS, RestoreState, RestoringStep};

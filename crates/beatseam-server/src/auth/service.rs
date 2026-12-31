@@ -1,9 +1,8 @@
 use std::sync::Mutex;
 
 use beatseam_api::auth::{
-    AuthStatusDto, CreateUserRequestDto, CreateUserResultDto, InviteResultDto, LoginResultDto, MeDto, PasskeySummaryDto,
-    RecoveryCodesDto, RoleDto, SessionSummaryDto, SessionVia, SetupRequestDto, TotpSetupDto, UpdateUserRequestDto,
-    UserSummaryDto,
+    AuthStatusDto, CreateUserRequestDto, CreateUserResultDto, InviteResultDto, LoginResultDto, MeDto, PasskeySummaryDto, RecoveryCodesDto, RoleDto,
+    SessionSummaryDto, SessionVia, SetupRequestDto, TotpSetupDto, UpdateUserRequestDto, UserSummaryDto,
 };
 use laravel::db;
 use laravel::time::Timestamp;
@@ -166,12 +165,7 @@ impl AuthService {
     pub fn new(config: AuthConfig) -> Self {
         let secret_box = SecretBox::new(&config.secret_key_material);
         let failures = FailureLimiter::new(config.failure_window_ms);
-        Self {
-            config,
-            secret_box,
-            failures,
-            generated_setup_token: Mutex::new(None),
-        }
+        Self { config, secret_box, failures, generated_setup_token: Mutex::new(None) }
     }
 
     pub fn config(&self) -> &AuthConfig {
@@ -179,10 +173,7 @@ impl AuthService {
     }
 
     pub fn generated_setup_token(&self) -> Option<String> {
-        self.generated_setup_token
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.generated_setup_token.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     pub async fn bootstrap(&self) {
@@ -196,10 +187,7 @@ impl AuthService {
             tracing::warn!("No accounts exist yet, and BEATSEAM_SETUP_TOKEN=none: the first person to open the app and sign up becomes the admin.");
         } else {
             let token = generate_token(32);
-            *self
-                .generated_setup_token
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(token.clone());
+            *self.generated_setup_token.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(token.clone());
             tracing::warn!(
                 "No accounts exist yet. To create the first (admin) account, open the app and enter this setup token: {token}\n  (It is only valid until that account exists, and changes on every restart. Set BEATSEAM_SETUP_TOKEN to choose your own, or BEATSEAM_SETUP_TOKEN=none to skip it on a private network.)"
             );
@@ -221,9 +209,7 @@ impl AuthService {
     }
 
     async fn fetch_user_by_id_or_fail(&self, id: &str) -> laravel::Result<UserRow> {
-        self.fetch_user_by_id(id)
-            .await?
-            .ok_or_else(|| ApiFailure::not_found("No such user").into())
+        self.fetch_user_by_id(id).await?.ok_or_else(|| ApiFailure::not_found("No such user").into())
     }
 
     pub async fn principal_user(&self, id: &str) -> laravel::Result<PrincipalUser> {
@@ -256,19 +242,11 @@ impl AuthService {
 
     pub async fn status(&self) -> laravel::Result<AuthStatusDto> {
         let setup_required = self.enrolled_user_count().await? == 0;
-        let setup_token_required =
-            self.config.setup_token.is_some() || (setup_required && self.generated_setup_token().is_some());
-        Ok(AuthStatusDto {
-            setup_required,
-            setup_token_required,
-        })
+        let setup_token_required = self.config.setup_token.is_some() || (setup_required && self.generated_setup_token().is_some());
+        Ok(AuthStatusDto { setup_required, setup_token_required })
     }
 
-    pub async fn setup_first_admin(
-        &self,
-        input: SetupRequestDto,
-        meta: RequestMeta,
-    ) -> laravel::Result<(PrincipalUser, IssuedSession)> {
+    pub async fn setup_first_admin(&self, input: SetupRequestDto, meta: RequestMeta) -> laravel::Result<(PrincipalUser, IssuedSession)> {
         let required = self.config.setup_token.clone().or_else(|| self.generated_setup_token());
         if let Some(required) = required {
             let presented = input.setup_token.as_deref().unwrap_or_default().trim();
@@ -283,9 +261,7 @@ impl AuthService {
         let created_at = dt(now);
 
         let result = db::transaction(async |_tx| {
-            db::query!("SELECT pg_advisory_xact_lock(hashtext('beatseam-first-signup'))")
-                .statement()
-                .await?;
+            db::query!("SELECT pg_advisory_xact_lock(hashtext('beatseam-first-signup'))").statement().await?;
             let enrolled: i64 = db::query!(
                 "SELECT count(*) FROM users u
                  WHERE EXISTS (SELECT 1 FROM credentials c WHERE c.user_id = u.id)
@@ -305,10 +281,7 @@ impl AuthService {
             )
             .delete()
             .await?;
-            let any: i64 = db::query!("SELECT count(*) FROM users")
-                .scalar::<i64>()
-                .await?
-                .unwrap_or(0);
+            let any: i64 = db::query!("SELECT count(*) FROM users").scalar::<i64>().await?.unwrap_or(0);
             if any > 0 {
                 return Err(ApiFailure::forbidden("Another sign-up is in progress; try again in a few minutes").into());
             }
@@ -347,16 +320,11 @@ impl AuthService {
         )
         .insert()
         .await?;
-        Ok(IssuedSession {
-            token,
-            expires_at_ms: expires_at,
-        })
+        Ok(IssuedSession { token, expires_at_ms: expires_at })
     }
 
     pub async fn revoke_session(&self, user_id: &str, session_id: &str) -> laravel::Result<()> {
-        let affected = db::query!("DELETE FROM sessions WHERE id = {session_id} AND user_id = {user_id}")
-            .delete()
-            .await?;
+        let affected = db::query!("DELETE FROM sessions WHERE id = {session_id} AND user_id = {user_id}").delete().await?;
         if affected == 0 {
             return Err(ApiFailure::not_found("No such session").into());
         }
@@ -396,21 +364,11 @@ impl AuthService {
         let now_dt = dt(now);
         let week_ago = dt(now - 7 * 24 * 60 * 60_000);
         let quarter_ago = dt(now - 90 * 24 * 60 * 60_000);
-        db::query!("DELETE FROM sessions WHERE expires_at < {now_dt}")
-            .delete()
-            .await?;
-        db::query!("DELETE FROM auth_challenges WHERE expires_at < {now_dt}")
-            .delete()
-            .await?;
-        db::query!("DELETE FROM device_grants WHERE expires_at < {now_dt}")
-            .delete()
-            .await?;
-        db::query!("DELETE FROM invites WHERE used_at < {week_ago} OR expires_at < {week_ago}")
-            .delete()
-            .await?;
-        db::query!("DELETE FROM device_tokens WHERE revoked_at < {quarter_ago}")
-            .delete()
-            .await?;
+        db::query!("DELETE FROM sessions WHERE expires_at < {now_dt}").delete().await?;
+        db::query!("DELETE FROM auth_challenges WHERE expires_at < {now_dt}").delete().await?;
+        db::query!("DELETE FROM device_grants WHERE expires_at < {now_dt}").delete().await?;
+        db::query!("DELETE FROM invites WHERE used_at < {week_ago} OR expires_at < {week_ago}").delete().await?;
+        db::query!("DELETE FROM device_tokens WHERE revoked_at < {quarter_ago}").delete().await?;
         Ok(())
     }
 
@@ -452,13 +410,9 @@ impl AuthService {
             let last_seen = dt(now);
             if extend {
                 let expires = dt((now + self.config.session_ttl_ms).min(hard_limit));
-                db::query!("UPDATE sessions SET last_seen_at = {last_seen}, expires_at = {expires} WHERE id = {id}")
-                    .update()
-                    .await?;
+                db::query!("UPDATE sessions SET last_seen_at = {last_seen}, expires_at = {expires} WHERE id = {id}").update().await?;
             } else {
-                db::query!("UPDATE sessions SET last_seen_at = {last_seen} WHERE id = {id}")
-                    .update()
-                    .await?;
+                db::query!("UPDATE sessions SET last_seen_at = {last_seen} WHERE id = {id}").update().await?;
             }
         }
         let user = row.to_user();
@@ -498,9 +452,7 @@ impl AuthService {
         if last_used.is_none_or(|last| now - last > 60_000) {
             let last_used_at = dt(now);
             let id = &row.id;
-            db::query!("UPDATE device_tokens SET last_used_at = {last_used_at} WHERE id = {id}")
-                .update()
-                .await?;
+            db::query!("UPDATE device_tokens SET last_used_at = {last_used_at} WHERE id = {id}").update().await?;
         }
         let user = row.to_user();
         Ok(Some(Principal {
@@ -518,17 +470,10 @@ impl AuthService {
 
     // ---------------------------------------------------------------- password + TOTP login
 
-    pub async fn login_with_password(
-        &self,
-        username: &str,
-        password: &str,
-        meta: &RequestMeta,
-    ) -> laravel::Result<LoginResultDto> {
+    pub async fn login_with_password(&self, username: &str, password: &str, meta: &RequestMeta) -> laravel::Result<LoginResultDto> {
         self.assert_not_locked_out(username, meta)?;
         let user = self.fetch_user_by_username(username).await?;
-        let Some(user) = user.filter(|user| {
-            user.password_hash.is_some() && user.totp_enabled_at.is_some() && user.disabled_at.is_none()
-        }) else {
+        let Some(user) = user.filter(|user| user.password_hash.is_some() && user.totp_enabled_at.is_some() && user.disabled_at.is_none()) else {
             burn_password_time(password).await;
             self.record_failure(username, meta);
             tracing::warn!("Failed password sign-in for {} from {}", log_safe(username), meta.ip);
@@ -536,9 +481,7 @@ impl AuthService {
         };
         let password_hash = user.password_hash.clone().unwrap_or_default();
         let password_owned = password.to_owned();
-        let verified = tokio::task::spawn_blocking(move || verify_password(&password_hash, &password_owned))
-            .await
-            .unwrap_or(false);
+        let verified = tokio::task::spawn_blocking(move || verify_password(&password_hash, &password_owned)).await.unwrap_or(false);
         if !verified {
             self.record_failure(username, meta);
             tracing::warn!("Failed password sign-in for {} from {}", log_safe(username), meta.ip);
@@ -560,16 +503,10 @@ impl AuthService {
 
     fn assert_not_locked_out(&self, username: &str, meta: &RequestMeta) -> Result<(), ApiFailure> {
         let now = clock::totp_now_ms();
-        let blocked = self
-            .failures
-            .is_blocked(&format!("user:{}", username.to_lowercase()), self.config.max_failures_per_account, now)
-            || self
-                .failures
-                .is_blocked(&format!("ip:{}", meta.ip), self.config.max_failures_per_address, now);
+        let blocked = self.failures.is_blocked(&format!("user:{}", username.to_lowercase()), self.config.max_failures_per_account, now)
+            || self.failures.is_blocked(&format!("ip:{}", meta.ip), self.config.max_failures_per_address, now);
         if blocked {
-            return Err(ApiFailure::too_many_requests(
-                "Too many failed attempts; wait a few minutes and try again",
-            ));
+            return Err(ApiFailure::too_many_requests("Too many failed attempts; wait a few minutes and try again"));
         }
         Ok(())
     }
@@ -588,25 +525,12 @@ impl AuthService {
         meta: &RequestMeta,
     ) -> laravel::Result<(PrincipalUser, IssuedSession)> {
         let id = hash_token(mfa_token);
-        let challenge = db::query!(
-            "SELECT purpose, user_id, data, expires_at FROM auth_challenges WHERE id = {id}"
-        )
-        .select_one_as::<ChallengeRow>()
-        .await?;
+        let challenge = db::query!("SELECT purpose, user_id, data, expires_at FROM auth_challenges WHERE id = {id}").select_one_as::<ChallengeRow>().await?;
         let now = clock::now_ms();
-        let Some(challenge) = challenge.filter(|challenge| {
-            challenge.purpose == "mfa"
-                && challenge.user_id.is_some()
-                && ms(challenge.expires_at) > now
-        }) else {
+        let Some(challenge) = challenge.filter(|challenge| challenge.purpose == "mfa" && challenge.user_id.is_some() && ms(challenge.expires_at) > now) else {
             return Err(ApiFailure::unauthorized(INVALID_CREDENTIALS).into());
         };
-        let attempts = challenge
-            .data
-            .as_ref()
-            .and_then(|data| data.get("attempts"))
-            .and_then(Value::as_i64)
-            .unwrap_or(0);
+        let attempts = challenge.data.as_ref().and_then(|data| data.get("attempts")).and_then(Value::as_i64).unwrap_or(0);
         if attempts >= i64::from(self.config.max_mfa_attempts) {
             db::query!("DELETE FROM auth_challenges WHERE id = {id}").delete().await?;
             return Err(ApiFailure::unauthorized("Too many attempts; sign in again").into());
@@ -618,9 +542,7 @@ impl AuthService {
         }
         let ok = match (&user, code, recovery_code) {
             (Some(user), Some(code), _) if user.disabled_at.is_none() => self.accept_totp(&user.id, code).await?,
-            (Some(user), _, Some(recovery)) if user.disabled_at.is_none() => {
-                self.accept_recovery_code(&user.id, recovery).await?
-            }
+            (Some(user), _, Some(recovery)) if user.disabled_at.is_none() => self.accept_recovery_code(&user.id, recovery).await?,
             _ => false,
         };
         if user.is_none() || !ok {
@@ -628,9 +550,7 @@ impl AuthService {
                 self.record_failure(&user.username, meta);
             }
             let data = json!({ "attempts": attempts + 1 });
-            db::query!("UPDATE auth_challenges SET data = {data} WHERE id = {id}")
-                .update()
-                .await?;
+            db::query!("UPDATE auth_challenges SET data = {data} WHERE id = {id}").update().await?;
             tracing::warn!("Failed second factor for user {user_id} from {}", meta.ip);
             return Err(ApiFailure::unauthorized(INVALID_CREDENTIALS).into());
         }
@@ -644,11 +564,7 @@ impl AuthService {
     }
 
     async fn accept_totp(&self, user_id: &str, code: &str) -> laravel::Result<bool> {
-        let row = db::query!(
-            "SELECT totp_secret_enc, totp_enabled_at, totp_last_step FROM users WHERE id = {user_id}"
-        )
-        .select_one_as::<TotpUserRow>()
-        .await?;
+        let row = db::query!("SELECT totp_secret_enc, totp_enabled_at, totp_last_step FROM users WHERE id = {user_id}").select_one_as::<TotpUserRow>().await?;
         let Some(row) = row else {
             return Ok(false);
         };
@@ -695,20 +611,11 @@ impl AuthService {
         )
         .select_as::<PasskeyRow>()
         .await?;
-        let recovery_codes_remaining: i64 = db::query!(
-            "SELECT count(*) FROM recovery_codes WHERE user_id = {user_id} AND used_at IS NULL"
-        )
-        .scalar::<i64>()
-        .await?
-        .unwrap_or(0);
+        let recovery_codes_remaining: i64 =
+            db::query!("SELECT count(*) FROM recovery_codes WHERE user_id = {user_id} AND used_at IS NULL").scalar::<i64>().await?.unwrap_or(0);
         let now = clock::now_ms();
-        let fresh_until_ms = if principal.kind == PrincipalKind::Session {
-            principal
-                .authenticated_at_ms
-                .map(|at| (at + self.config.fresh_auth_ms) as f64)
-        } else {
-            None
-        };
+        let fresh_until_ms =
+            if principal.kind == PrincipalKind::Session { principal.authenticated_at_ms.map(|at| (at + self.config.fresh_auth_ms) as f64) } else { None };
         let role = user.role_dto();
         let enrolled = user.is_enrolled();
         let has_password = user.password_hash.is_some();
@@ -745,13 +652,9 @@ impl AuthService {
 
     pub async fn revoke_other_sessions(&self, user_id: &str, keep_session_id: Option<&str>) -> laravel::Result<()> {
         if let Some(keep) = keep_session_id {
-            db::query!("DELETE FROM sessions WHERE user_id = {user_id} AND id <> {keep}")
-                .delete()
-                .await?;
+            db::query!("DELETE FROM sessions WHERE user_id = {user_id} AND id <> {keep}").delete().await?;
         } else {
-            db::query!("DELETE FROM sessions WHERE user_id = {user_id}")
-                .delete()
-                .await?;
+            db::query!("DELETE FROM sessions WHERE user_id = {user_id}").delete().await?;
         }
         Ok(())
     }
@@ -762,29 +665,19 @@ impl AuthService {
             .await
             .map_err(|error| ApiFailure::bad_request(format!("password: {error}")))?
             .map_err(|error| ApiFailure::bad_request(format!("password: {error}")))?;
-        db::query!("UPDATE users SET password_hash = {password_hash} WHERE id = {user_id}")
-            .update()
-            .await?;
+        db::query!("UPDATE users SET password_hash = {password_hash} WHERE id = {user_id}").update().await?;
         Ok(())
     }
 
     pub async fn begin_totp(&self, user_id: &str) -> laravel::Result<TotpSetupDto> {
         let user = self.fetch_user_by_id_or_fail(user_id).await?;
         if user.totp_enabled_at.is_some() {
-            return Err(ApiFailure::conflict(
-                "Two-factor authentication is already on; turn it off first to set it up again",
-            )
-            .into());
+            return Err(ApiFailure::conflict("Two-factor authentication is already on; turn it off first to set it up again").into());
         }
         let secret = generate_totp_secret();
         let sealed = self.secret_box.seal(&secret);
-        db::query!("UPDATE users SET totp_secret_enc = {sealed}, totp_last_step = NULL WHERE id = {user_id}")
-            .update()
-            .await?;
-        Ok(TotpSetupDto {
-            otpauth_uri: totp_uri(&secret, &user.username, self.config.rp_name),
-            secret,
-        })
+        db::query!("UPDATE users SET totp_secret_enc = {sealed}, totp_last_step = NULL WHERE id = {user_id}").update().await?;
+        Ok(TotpSetupDto { otpauth_uri: totp_uri(&secret, &user.username, self.config.rp_name), secret })
     }
 
     pub async fn enable_totp(&self, user_id: &str, code: &str) -> laravel::Result<RecoveryCodesDto> {
@@ -799,29 +692,13 @@ impl AuthService {
             return Err(ApiFailure::bad_request("Start setup first").into());
         };
         let Some(step) = verify_totp(&secret, code, clock::totp_now_ms(), None) else {
-            return Err(ApiFailure::bad_request(
-                "That code is not right; check the clock on your device and try again",
-            )
-            .into());
+            return Err(ApiFailure::bad_request("That code is not right; check the clock on your device and try again").into());
         };
         let step = i32::try_from(step).unwrap_or(i32::MAX);
         let now = dt(clock::now_ms());
-        db::query!(
-            "UPDATE users SET totp_enabled_at = {now}, totp_last_step = {step} WHERE id = {user_id}"
-        )
-        .update()
-        .await?;
-        let unused: i64 = db::query!(
-            "SELECT count(*) FROM recovery_codes WHERE user_id = {user_id} AND used_at IS NULL"
-        )
-        .scalar::<i64>()
-        .await?
-        .unwrap_or(0);
-        let recovery_codes = if unused > 0 {
-            Vec::new()
-        } else {
-            self.replace_recovery_codes(user_id).await?
-        };
+        db::query!("UPDATE users SET totp_enabled_at = {now}, totp_last_step = {step} WHERE id = {user_id}").update().await?;
+        let unused: i64 = db::query!("SELECT count(*) FROM recovery_codes WHERE user_id = {user_id} AND used_at IS NULL").scalar::<i64>().await?.unwrap_or(0);
+        let recovery_codes = if unused > 0 { Vec::new() } else { self.replace_recovery_codes(user_id).await? };
         Ok(RecoveryCodesDto { recovery_codes })
     }
 
@@ -836,11 +713,7 @@ impl AuthService {
         if !self.accept_totp(user_id, code).await? {
             return Err(ApiFailure::bad_request("That code is not right").into());
         }
-        db::query!(
-            "UPDATE users SET totp_enabled_at = NULL, totp_secret_enc = NULL, totp_last_step = NULL WHERE id = {user_id}"
-        )
-        .update()
-        .await?;
+        db::query!("UPDATE users SET totp_enabled_at = NULL, totp_secret_enc = NULL, totp_last_step = NULL WHERE id = {user_id}").update().await?;
         Ok(())
     }
 
@@ -849,16 +722,10 @@ impl AuthService {
         let hashes: Vec<String> = codes.iter().map(|code| hash_recovery_code(code)).collect();
         let user_id_owned = user_id.to_owned();
         db::transaction(async |_tx| {
-            db::query!("DELETE FROM recovery_codes WHERE user_id = {user_id_owned}")
-                .delete()
-                .await?;
+            db::query!("DELETE FROM recovery_codes WHERE user_id = {user_id_owned}").delete().await?;
             for code_hash in &hashes {
                 let id = uuid_v4();
-                db::query!(
-                    "INSERT INTO recovery_codes (id, user_id, code_hash) VALUES ({id}, {user_id_owned}, {code_hash})"
-                )
-                .insert()
-                .await?;
+                db::query!("INSERT INTO recovery_codes (id, user_id, code_hash) VALUES ({id}, {user_id_owned}, {code_hash})").insert().await?;
             }
             Ok(())
         })
@@ -875,11 +742,9 @@ impl AuthService {
             #[db(json)]
             transports: Option<Vec<String>>,
         }
-        let rows = db::query!(
-            "SELECT id, array_to_json(transports) AS transports FROM credentials WHERE user_id = {user_id} ORDER BY created_at ASC"
-        )
-        .select_as::<CredRow>()
-        .await?;
+        let rows = db::query!("SELECT id, array_to_json(transports) AS transports FROM credentials WHERE user_id = {user_id} ORDER BY created_at ASC")
+            .select_as::<CredRow>()
+            .await?;
         Ok(rows.into_iter().map(|row| (row.id, row.transports.unwrap_or_default())).collect())
     }
 
@@ -897,11 +762,7 @@ impl AuthService {
         Ok(users.iter().map(to_user_summary).collect())
     }
 
-    pub async fn create_user(
-        &self,
-        input: CreateUserRequestDto,
-        created_by_id: &str,
-    ) -> laravel::Result<CreateUserResultDto> {
+    pub async fn create_user(&self, input: CreateUserRequestDto, created_by_id: &str) -> laravel::Result<CreateUserResultDto> {
         if self.fetch_user_by_username(&input.username).await?.is_some() {
             return Err(ApiFailure::conflict("That username is taken").into());
         }
@@ -924,16 +785,9 @@ impl AuthService {
             Err(error) => return Err(error),
         }
         let user = self.fetch_user_by_id_or_fail(&id).await?;
-        tracing::info!(
-            "Admin {created_by_id} created user \"{}\" ({})",
-            user.username,
-            role_str(user.role_dto())
-        );
+        tracing::info!("Admin {created_by_id} created user \"{}\" ({})", user.username, role_str(user.role_dto()));
         let invite = self.create_invite(&user.id, created_by_id).await?;
-        Ok(CreateUserResultDto {
-            user: to_user_summary(&user),
-            invite,
-        })
+        Ok(CreateUserResultDto { user: to_user_summary(&user), invite })
     }
 
     pub async fn create_invite(&self, user_id: &str, created_by_id: &str) -> laravel::Result<InviteResultDto> {
@@ -946,9 +800,7 @@ impl AuthService {
         let created_at = dt(clock::now_ms());
         let created_by = Some(created_by_id.to_owned());
         db::transaction(async |_tx| {
-            db::query!("DELETE FROM invites WHERE user_id = {user_id} AND used_at IS NULL")
-                .delete()
-                .await?;
+            db::query!("DELETE FROM invites WHERE user_id = {user_id} AND used_at IS NULL").delete().await?;
             db::query!(
                 "INSERT INTO invites (id, token_hash, user_id, created_by_id, expires_at, created_at)
                  VALUES ({id}, {token_hash}, {user_id}, {created_by}, {expires_at}, {created_at})"
@@ -958,17 +810,10 @@ impl AuthService {
             Ok(())
         })
         .await?;
-        Ok(InviteResultDto {
-            invite_token: token,
-            expires_at_ms: expires_at_ms as f64,
-        })
+        Ok(InviteResultDto { invite_token: token, expires_at_ms: expires_at_ms as f64 })
     }
 
-    pub async fn redeem_invite(
-        &self,
-        token: &str,
-        meta: &RequestMeta,
-    ) -> laravel::Result<(PrincipalUser, IssuedSession)> {
+    pub async fn redeem_invite(&self, token: &str, meta: &RequestMeta) -> laravel::Result<(PrincipalUser, IssuedSession)> {
         let token_hash = hash_token(token);
         let invite = db::query!(
             "SELECT i.id AS invite_id, i.used_at, i.expires_at,
@@ -982,18 +827,12 @@ impl AuthService {
         .await?;
         let now = clock::now_ms();
         let invalid = "This link is invalid, expired or already used; ask an admin for a new one";
-        let Some(invite) = invite.filter(|invite| {
-            invite.used_at.is_none() && ms(invite.expires_at) > now && invite.disabled_at.is_none()
-        }) else {
+        let Some(invite) = invite.filter(|invite| invite.used_at.is_none() && ms(invite.expires_at) > now && invite.disabled_at.is_none()) else {
             return Err(ApiFailure::unauthorized(invalid).into());
         };
         let used_at = dt(now);
         let invite_id = invite.invite_id.clone();
-        let affected = db::query!(
-            "UPDATE invites SET used_at = {used_at} WHERE id = {invite_id} AND used_at IS NULL"
-        )
-        .update()
-        .await?;
+        let affected = db::query!("UPDATE invites SET used_at = {used_at} WHERE id = {invite_id} AND used_at IS NULL").update().await?;
         if affected != 1 {
             return Err(ApiFailure::unauthorized(invalid).into());
         }
@@ -1003,56 +842,38 @@ impl AuthService {
         Ok((user.to_principal_user(), session))
     }
 
-    pub async fn update_user(
-        &self,
-        user_id: &str,
-        patch: UpdateUserRequestDto,
-        actor_id: &str,
-    ) -> laravel::Result<UserSummaryDto> {
+    pub async fn update_user(&self, user_id: &str, patch: UpdateUserRequestDto, actor_id: &str) -> laravel::Result<UserSummaryDto> {
         let target = self.fetch_user_by_id_or_fail(user_id).await?;
-        let loses_admin = target.role.eq_ignore_ascii_case("ADMIN")
-            && target.disabled_at.is_none()
-            && (patch.role == Some(RoleDto::User) || patch.disabled == Some(true));
+        let loses_admin =
+            target.role.eq_ignore_ascii_case("ADMIN") && target.disabled_at.is_none() && (patch.role == Some(RoleDto::User) || patch.disabled == Some(true));
         let display_name = patch.display_name.clone();
         let role = patch.role.map(role_str);
         let disabled = patch.disabled;
         let user_id_owned = user_id.to_owned();
         let updated = db::transaction(async |_tx| {
-            db::query!("SELECT pg_advisory_xact_lock(hashtext('beatseam:admin-roster'))")
-                .statement()
-                .await?;
+            db::query!("SELECT pg_advisory_xact_lock(hashtext('beatseam:admin-roster'))").statement().await?;
             if loses_admin {
-                let others: i64 = db::query!(
-                    "SELECT count(*) FROM users WHERE id <> {user_id_owned} AND role = 'ADMIN' AND disabled_at IS NULL"
-                )
-                .scalar::<i64>()
-                .await?
-                .unwrap_or(0);
+                let others: i64 = db::query!("SELECT count(*) FROM users WHERE id <> {user_id_owned} AND role = 'ADMIN' AND disabled_at IS NULL")
+                    .scalar::<i64>()
+                    .await?
+                    .unwrap_or(0);
                 if others == 0 {
                     return Err(ApiFailure::conflict("There must always be at least one active admin").into());
                 }
             }
             if let Some(display_name) = &display_name {
-                db::query!("UPDATE users SET display_name = {display_name} WHERE id = {user_id_owned}")
-                    .update()
-                    .await?;
+                db::query!("UPDATE users SET display_name = {display_name} WHERE id = {user_id_owned}").update().await?;
             }
             if let Some(role) = role {
-                db::query!("UPDATE users SET role = {role}::\"Role\" WHERE id = {user_id_owned}")
-                    .update()
-                    .await?;
+                db::query!("UPDATE users SET role = {role}::\"Role\" WHERE id = {user_id_owned}").update().await?;
             }
             match disabled {
                 Some(true) => {
                     let disabled_at = dt(clock::now_ms());
-                    db::query!("UPDATE users SET disabled_at = {disabled_at} WHERE id = {user_id_owned}")
-                        .update()
-                        .await?;
+                    db::query!("UPDATE users SET disabled_at = {disabled_at} WHERE id = {user_id_owned}").update().await?;
                 }
                 Some(false) => {
-                    db::query!("UPDATE users SET disabled_at = NULL WHERE id = {user_id_owned}")
-                        .update()
-                        .await?;
+                    db::query!("UPDATE users SET disabled_at = NULL WHERE id = {user_id_owned}").update().await?;
                 }
                 None => {}
             }

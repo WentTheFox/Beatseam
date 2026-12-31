@@ -313,7 +313,9 @@ where
     /// since replaced the file (its hash no longer matches what was downloaded), in which case the stale copy is dropped
     /// (and fetched again, if it was one the person asked to keep).
     pub async fn read(&self, file_id: &str) -> Result<Option<Vec<u8>>, BackendError> {
-        let Some((sha256, pinned)) = self.shared.inner.lock().unwrap().records.get(file_id).map(|e| (e.record.sha256.clone(), e.record.pinned)) else { return Ok(None) };
+        let Some((sha256, pinned)) = self.shared.inner.lock().unwrap().records.get(file_id).map(|e| (e.record.sha256.clone(), e.record.pinned)) else {
+            return Ok(None);
+        };
         let current = self.shared.store.get_metadata(file_id).await.ok().flatten().and_then(|m| m.content_hash);
         if current.as_deref().is_some_and(|c| is_sha256_hex(c) && c != sha256) {
             self.forget(&[file_id.to_owned()]).await;
@@ -596,7 +598,11 @@ where
             self.shared.inner.lock().unwrap().progress.insert(file_id.to_owned(), bytes);
             self.publish();
         };
-        let result = self.shared.backend.download(DownloadRequest { file_id, url: target.url, headers: target.headers, signal: abort.signal(), on_progress: &on_progress }).await?;
+        let result = self
+            .shared
+            .backend
+            .download(DownloadRequest { file_id, url: target.url, headers: target.headers, signal: abort.signal(), on_progress: &on_progress })
+            .await?;
         if expected.as_deref().is_some_and(|e| is_sha256_hex(e) && e != result.sha256) {
             let _ = self.shared.backend.remove(file_id).await;
             return Err(DownloadError::Other("The downloaded file does not match what the server has".into()));
@@ -607,7 +613,20 @@ where
             let pinned = inner.wants_pin.remove(file_id).unwrap_or(true);
             inner.next_seq += 1;
             let seq = inner.next_seq;
-            inner.records.insert(file_id.to_owned(), Entry { seq, record: OfflineRecord { file_id: file_id.to_owned(), size_bytes: result.size_bytes, sha256: result.sha256, downloaded_at_ms: at, last_used_at_ms: at, pinned } });
+            inner.records.insert(
+                file_id.to_owned(),
+                Entry {
+                    seq,
+                    record: OfflineRecord {
+                        file_id: file_id.to_owned(),
+                        size_bytes: result.size_bytes,
+                        sha256: result.sha256,
+                        downloaded_at_ms: at,
+                        last_used_at_ms: at,
+                        pinned,
+                    },
+                },
+            );
         }
         self.persist().await;
         self.evict(&[file_id]).await;

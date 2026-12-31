@@ -5,11 +5,7 @@ use jni::JNIEnv;
 use jni::objects::{JClass, JObject};
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_tf_went_beatseam_compose_NativeContext_initialize<'local>(
-    env: JNIEnv<'local>,
-    _class: JClass<'local>,
-    context: JObject<'local>,
-) {
+pub extern "system" fn Java_tf_went_beatseam_compose_NativeContext_initialize<'local>(env: JNIEnv<'local>, _class: JClass<'local>, context: JObject<'local>) {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let (Ok(vm), Ok(global)) = (env.get_java_vm(), env.new_global_ref(context)) else { return };

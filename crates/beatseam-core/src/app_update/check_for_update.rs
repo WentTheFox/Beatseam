@@ -109,7 +109,8 @@ pub async fn check_for_update<T: HttpTransport>(transport: &T, current_version: 
     if !is_newer(tag_name, current_version) {
         return Ok(None);
     }
-    let assets: Vec<ReleaseAsset> = data.get("assets").and_then(Value::as_array).map(|a| a.iter().filter_map(asset).collect()).ok_or(UpdateCheckError::BadResponse)?;
+    let assets: Vec<ReleaseAsset> =
+        data.get("assets").and_then(Value::as_array).map(|a| a.iter().filter_map(asset).collect()).ok_or(UpdateCheckError::BadResponse)?;
     let Some(apk_asset) = assets.iter().find(|a| a.name.ends_with(".apk")).cloned() else { return Ok(None) };
     Ok(Some(AvailableUpdate {
         version: tag_name.to_owned(),

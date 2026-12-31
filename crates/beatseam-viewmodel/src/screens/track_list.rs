@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use beatseam_core::library_store::{TrackRecord, track_display_name};
-use beatseam_core::metadata::{TrackMetadata, format_duration, format_track_title};
 use beatseam_core::lyrics::ParsedLyrics;
+use beatseam_core::metadata::{TrackMetadata, format_duration, format_track_title};
 
 use crate::actions::{Action, Control, Icon};
 
@@ -96,14 +96,14 @@ pub fn build_track_row(track: &TrackRecord, details: Option<&TrackDetails>, opts
     let details = details.cloned().unwrap_or_default();
     let is_current = opts.current_file_id == Some(track.file_id.as_str());
     let is_selected = opts.selected_file_ids.is_some_and(|s| s.contains(&track.file_id));
-    let mut primary_action = if opts.reorder_mode { Action::ToggleSelectTrack { file_id: track.file_id.clone() } } else { Action::PlayTrack { file_id: track.file_id.clone() } };
+    let mut primary_action =
+        if opts.reorder_mode { Action::ToggleSelectTrack { file_id: track.file_id.clone() } } else { Action::PlayTrack { file_id: track.file_id.clone() } };
     if opts.reorder_mode && !opts.allow_reorder {
         primary_action = Action::PlayTrack { file_id: track.file_id.clone() };
     }
     let is_missing = track.missing || opts.missing_file_ids.is_some_and(|m| m.contains(&track.file_id));
-    let add_to_playlist = (opts.allow_add_to_playlist && !opts.reorder_mode).then(|| {
-        Control::icon(Icon::PlaylistPlus, "Add to playlist", Action::AddPendingTrackToPlaylist { playlist_id: String::new(), at_start: false })
-    });
+    let add_to_playlist = (opts.allow_add_to_playlist && !opts.reorder_mode)
+        .then(|| Control::icon(Icon::PlaylistPlus, "Add to playlist", Action::AddPendingTrackToPlaylist { playlist_id: String::new(), at_start: false }));
     let long_press_action = (!opts.reorder_mode && opts.allow_reorder).then(|| Action::ToggleSelectTrack { file_id: track.file_id.clone() });
     let (insert_before, insert_after) = if opts.reorder_mode && opts.allow_reorder && !is_selected {
         (
@@ -146,7 +146,13 @@ pub struct TrackListModel {
     pub toolbar: Vec<Control>,
 }
 
-pub fn build_track_list(tracks: &[TrackRecord], details: &TrackDetailsMap, opts: &TrackListOptions<'_>, allow_edit_raw: bool, allow_rename_delete: bool) -> TrackListModel {
+pub fn build_track_list(
+    tracks: &[TrackRecord],
+    details: &TrackDetailsMap,
+    opts: &TrackListOptions<'_>,
+    allow_edit_raw: bool,
+    allow_rename_delete: bool,
+) -> TrackListModel {
     let rows: Vec<TrackRowModel> = tracks.iter().map(|t| build_track_row(t, details.get(&t.file_id), opts)).collect();
     let mut toolbar = Vec::new();
     if opts.allow_reorder {
@@ -184,7 +190,17 @@ mod tests {
     }
 
     fn meta(title: Option<&str>, artists: &[&str], album: Option<&str>, duration: Option<f64>) -> TrackMetadata {
-        TrackMetadata { file_id: "t".into(), title: title.map(str::to_owned), artists: artists.iter().map(|a| (*a).to_owned()).collect(), album: album.map(str::to_owned), duration_seconds: duration, size_bytes: 1, last_modified_ms: 1.0, parser_version: 1, content_hash: None }
+        TrackMetadata {
+            file_id: "t".into(),
+            title: title.map(str::to_owned),
+            artists: artists.iter().map(|a| (*a).to_owned()).collect(),
+            album: album.map(str::to_owned),
+            duration_seconds: duration,
+            size_bytes: 1,
+            last_modified_ms: 1.0,
+            parser_version: 1,
+            content_hash: None,
+        }
     }
 
     #[test]
@@ -205,7 +221,14 @@ mod tests {
     fn row_options_drive_current_missing_selection_and_reorder_actions() {
         let t = track("t", "a.mp3");
         let details = TrackDetails { has_lyrics: true, offline_available: true, ..Default::default() };
-        let mut opts = TrackListOptions { current_file_id: Some("t"), is_playing: true, is_loading: false, allow_reorder: true, allow_add_to_playlist: true, ..Default::default() };
+        let mut opts = TrackListOptions {
+            current_file_id: Some("t"),
+            is_playing: true,
+            is_loading: false,
+            allow_reorder: true,
+            allow_add_to_playlist: true,
+            ..Default::default()
+        };
         let row = build_track_row(&t, Some(&details), &opts);
         assert!(row.is_current && row.is_playing && !row.is_loading && row.has_lyrics && row.offline_available);
         assert_eq!(row.primary_action, Action::PlayTrack { file_id: "t".into() });

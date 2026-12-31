@@ -16,9 +16,7 @@ use crate::screens::notifications::{NotificationBellModel, NotificationsModel, b
 use crate::screens::now_playing::{NowPlayingModel, build_now_playing};
 use crate::screens::playlist::{PlaylistScreenModel, build_playlist_screen};
 use crate::screens::restoring::{RestoringModel, build_restoring};
-use crate::screens::server::{
-    OnboardingInput, OnboardingModel, ServerScreenModel, ServerSignInInput, build_onboarding, build_server_screen,
-};
+use crate::screens::server::{OnboardingInput, OnboardingModel, ServerScreenModel, ServerSignInInput, build_onboarding, build_server_screen};
 use crate::screens::settings::{SettingsModel, build_settings};
 use crate::screens::track_list::TrackDetailsMap;
 use crate::tokens::{Colors, colors_for};
@@ -240,7 +238,13 @@ mod tests {
             current_file_id: None,
             loop_mode: LoopMode::Off,
             shuffle_enabled: false,
-            track: TrackPlayerState { status: TrackPlayerStatus::Idle, is_audible: false, position_seconds: 0.0, duration_seconds: 0.0, pending_incoming: None },
+            track: TrackPlayerState {
+                status: TrackPlayerStatus::Idle,
+                is_audible: false,
+                position_seconds: 0.0,
+                duration_seconds: 0.0,
+                pending_incoming: None,
+            },
             pending_crossfade_file_ids: None,
             is_loading_for_playback: false,
         }
@@ -294,7 +298,16 @@ mod tests {
         state.playback.coarse.current_file_id = Some("t".into());
         let mut extras = AppExtras::default();
         extras.tracks.insert("t".into(), crate::screens::track_list::TrackDetails { has_lyrics: true, ..Default::default() });
-        extras.server_status = Some(ServerStatus { active: false, url: String::new(), user_name: None, is_admin: None, last_synced_at_ms: None, syncing: false, offline: false, error: None });
+        extras.server_status = Some(ServerStatus {
+            active: false,
+            url: String::new(),
+            user_name: None,
+            is_admin: None,
+            last_synced_at_ms: None,
+            syncing: false,
+            offline: false,
+            error: None,
+        });
         let model = build_app(&state, &idle_live(), &extras, &AppOptions::default());
         assert_eq!(model.colors.background, "#fbf1de");
         assert!(model.settings.is_some() && model.server_screen.is_some());

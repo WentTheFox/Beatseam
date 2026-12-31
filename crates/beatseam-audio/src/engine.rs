@@ -285,7 +285,8 @@ mod tests {
         let engine = engine(&[("a", 6.0, 0.5), ("b", 6.0, 0.5)]);
         let completed = Rc::new(Cell::new(0));
         let c = completed.clone();
-        let player = TrackPlayer::new(engine.clone(), TrackPlayerCallbacks { on_crossfade_completed: Some(Rc::new(move || c.set(c.get() + 1))), ..Default::default() });
+        let player =
+            TrackPlayer::new(engine.clone(), TrackPlayerCallbacks { on_crossfade_completed: Some(Rc::new(move || c.set(c.get() + 1))), ..Default::default() });
         beatseam_core::http::block_on(player.load(&file("a"))).unwrap();
         player.set_volume(1.0);
         player.play();
@@ -360,9 +361,10 @@ mod tests {
             player.check_preload();
             pool.run_until_stalled();
             if let Some(current) = player.get_state().current_file_id
-                && visited.last() != Some(&current) {
-                    visited.push(current);
-                }
+                && visited.last() != Some(&current)
+            {
+                visited.push(current);
+            }
         }
         assert_eq!(visited, ["a", "b", "c"], "advanced through the playlist by itself");
         assert!(advanced.borrow().len() >= 2);
@@ -371,7 +373,10 @@ mod tests {
         let audible = windows.iter().take_while(|w| **w > 0.1).count();
         assert!((79..=81).contains(&audible), "{audible} audible 100 ms windows: {windows:?}");
         assert!(windows[audible..].iter().all(|w| *w < 1e-6), "silent after the last track");
-        assert!(windows[20..30].iter().any(|w| *w > 0.4) && windows[40..50].iter().any(|w| *w > 0.4), "the two crossfades are visible as equal-power bumps (correlated signals add)");
+        assert!(
+            windows[20..30].iter().any(|w| *w > 0.4) && windows[40..50].iter().any(|w| *w > 0.4),
+            "the two crossfades are visible as equal-power bumps (correlated signals add)"
+        );
         assert_eq!(player.get_state().track.status, TrackPlayerStatus::Stopped, "the last track ended on its own");
     }
 

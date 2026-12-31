@@ -1,17 +1,13 @@
 //! The notification bell badge and its drop-down panel.
 
 use beatseam_viewmodel::{Action, AppViewModel, Icon, NotificationBellModel, NotificationsModel};
-use gpui::{AnyElement, IntoElement, Role, Rgba, WeakEntity, div, prelude::*, px};
+use gpui::{AnyElement, IntoElement, Rgba, Role, WeakEntity, div, prelude::*, px};
 
 use crate::app_view::{BeatseamAppView, UiHost, button, icon_button};
 use crate::theme::Palette;
 use crate::widgets::*;
 
-pub(crate) fn render_bell<H: UiHost + 'static>(
-    bell: &NotificationBellModel,
-    palette: &Palette,
-    weak: &WeakEntity<BeatseamAppView<H>>,
-) -> AnyElement {
+pub(crate) fn render_bell<H: UiHost + 'static>(bell: &NotificationBellModel, palette: &Palette, weak: &WeakEntity<BeatseamAppView<H>>) -> AnyElement {
     let badge = bell.badge_text.clone();
     let badge_color = if bell.badge_color == beatseam_viewmodel::tokens::ERROR { palette.error } else { palette.muted_badge };
     let mut button = div()
@@ -50,30 +46,15 @@ pub(crate) fn render_bell<H: UiHost + 'static>(
     button.on_click(crate::app_view::click_bell(weak)).into_any_element()
 }
 
-pub(crate) fn render_notifications_panel<H: UiHost + 'static>(
-    model: &AppViewModel,
-    palette: &Palette,
-    weak: &WeakEntity<BeatseamAppView<H>>,
-) -> AnyElement {
+pub(crate) fn render_notifications_panel<H: UiHost + 'static>(model: &AppViewModel, palette: &Palette, weak: &WeakEntity<BeatseamAppView<H>>) -> AnyElement {
     let notifications = &model.notifications;
     render_panel(notifications, palette, weak)
 }
 
-fn render_panel<H: UiHost + 'static>(
-    model: &NotificationsModel,
-    palette: &Palette,
-    weak: &WeakEntity<BeatseamAppView<H>>,
-) -> AnyElement {
+fn render_panel<H: UiHost + 'static>(model: &NotificationsModel, palette: &Palette, weak: &WeakEntity<BeatseamAppView<H>>) -> AnyElement {
     let mut rows = Vec::new();
     if model.rows.is_empty() {
-        rows.push(
-            div()
-                .py(px(18.0))
-                .text_center()
-                .text_color(palette.text_alpha(0.6))
-                .child(model.empty_message)
-                .into_any_element(),
-        );
+        rows.push(div().py(px(18.0)).text_center().text_color(palette.text_alpha(0.6)).child(model.empty_message).into_any_element());
     }
     for row in &model.rows {
         let icon_color = if row.is_error { palette.error } else { palette.text_alpha(0.75) };
@@ -83,40 +64,20 @@ fn render_panel<H: UiHost + 'static>(
             .gap(px(2.0))
             .flex_1()
             .min_w(px(0.0))
-            .child(
-                div()
-                    .text_size(px(14.0))
-                    .line_height(px(18.0))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(palette.text)
-                    .child(row.title.clone()),
-            )
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .line_height(px(16.0))
-                    .text_color(palette.text_alpha(0.6))
-                    .child(row.meta_label.clone()),
-            );
+            .child(div().text_size(px(14.0)).line_height(px(18.0)).font_weight(gpui::FontWeight::SEMIBOLD).text_color(palette.text).child(row.title.clone()))
+            .child(div().text_size(px(12.0)).line_height(px(16.0)).text_color(palette.text_alpha(0.6)).child(row.meta_label.clone()));
         if let Some(detail) = &row.detail {
-            body = body.child(
-                div()
-                    .text_size(px(12.0))
-                    .line_height(px(16.0))
-                    .text_color(palette.text_alpha(0.7))
-                    .child(detail.clone()),
-            );
+            body = body.child(div().text_size(px(12.0)).line_height(px(16.0)).text_color(palette.text_alpha(0.7)).child(detail.clone()));
         }
         if row.show_progress_bar {
             let width = row.progress_bar_width_percent.unwrap_or(0);
             body = body.child(
-                div().w_full().h(px(4.0)).rounded(px(2.0)).bg(palette.text_alpha(0.15)).child(
-                    div()
-                        .h(px(4.0))
-                        .w(gpui::relative((width as f32 / 100.0).clamp(0.0, 1.0)))
-                        .rounded(px(2.0))
-                        .bg(palette.accent),
-                ),
+                div()
+                    .w_full()
+                    .h(px(4.0))
+                    .rounded(px(2.0))
+                    .bg(palette.text_alpha(0.15))
+                    .child(div().h(px(4.0)).w(gpui::relative((width as f32 / 100.0).clamp(0.0, 1.0))).rounded(px(2.0)).bg(palette.accent)),
             );
         }
         let mut row_el = div()
@@ -188,13 +149,7 @@ fn render_panel<H: UiHost + 'static>(
                 .py(px(10.0))
                 .border_b_1()
                 .border_color(palette.border)
-                .child(
-                    div()
-                        
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_size(px(15.0))
-                        .child(model.panel_title),
-                )
+                .child(div().font_weight(gpui::FontWeight::SEMIBOLD).text_size(px(15.0)).child(model.panel_title))
                 .child(
                     div()
                         .flex()

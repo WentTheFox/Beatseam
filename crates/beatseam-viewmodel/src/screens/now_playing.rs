@@ -3,8 +3,8 @@
 
 use beatseam_app::{AppState, FastDisplay, compute_fast_display};
 use beatseam_core::library_store::{LoopMode, TrackRecord, track_display_name};
-use beatseam_core::metadata::format_track_title;
 use beatseam_core::lyrics::ParsedLyrics;
+use beatseam_core::metadata::format_track_title;
 use beatseam_core::playback::{PlaylistPlayerState, TrackPlayerStatus};
 
 use crate::actions::{Action, Control, Icon};
@@ -168,7 +168,8 @@ pub(crate) fn build_player_controls(state: &AppState, live: &PlaylistPlayerState
         shuffle_label: if live.shuffle_enabled { "Shuffle: on" } else { "Shuffle: off" },
         toggle_shuffle: Action::ToggleShuffle,
         previous: Control::icon(Icon::SkipPrevious, "Previous", Action::PreviousTrack).enabled(!disabled),
-        play_pause: Control::icon(if is_playing { Icon::Pause } else { Icon::Play }, if is_playing { "Pause" } else { "Play" }, Action::PlayPause).enabled(!disabled),
+        play_pause: Control::icon(if is_playing { Icon::Pause } else { Icon::Play }, if is_playing { "Pause" } else { "Play" }, Action::PlayPause)
+            .enabled(!disabled),
         next: Control::icon(Icon::SkipNext, "Next", Action::NextTrack).enabled(!disabled),
         disabled,
         volume,
@@ -199,9 +200,10 @@ pub fn current_lyrics_line_index(lines: &[LyricsLineModel], position_seconds: f6
     let mut result = None;
     for (i, line) in lines.iter().enumerate() {
         if let Some(t) = line.time_seconds
-            && t <= position_seconds {
-                result = Some(i);
-            }
+            && t <= position_seconds
+        {
+            result = Some(i);
+        }
     }
     result
 }
@@ -425,12 +427,23 @@ mod tests {
     }
 
     fn meta(id: &str, title: &str, artist: &str, duration: f64) -> TrackMetadata {
-        TrackMetadata { file_id: id.into(), title: Some(title.into()), artists: vec![artist.into()], album: Some("Album".into()), duration_seconds: Some(duration), size_bytes: 1, last_modified_ms: 1.0, parser_version: 1, content_hash: None }
+        TrackMetadata {
+            file_id: id.into(),
+            title: Some(title.into()),
+            artists: vec![artist.into()],
+            album: Some("Album".into()),
+            duration_seconds: Some(duration),
+            size_bytes: 1,
+            last_modified_ms: 1.0,
+            parser_version: 1,
+            content_hash: None,
+        }
     }
 
     fn state_with_tracks() -> AppState {
         let mut state = AppState::default();
-        let playlist = PlaylistRecord { id: "p".into(), root_id: "r".into(), file_id: "p".into(), name: "Mix".into(), track_file_ids: vec!["a".into(), "b".into()] };
+        let playlist =
+            PlaylistRecord { id: "p".into(), root_id: "r".into(), file_id: "p".into(), name: "Mix".into(), track_file_ids: vec!["a".into(), "b".into()] };
         let tracks = vec![track("a"), track("b")];
         state.navigation.playlist_screen_opened(PlaylistContext { root: GrantedRoot::new("r", "Music"), playlist: playlist.clone(), tracks: tracks.clone() });
         state.navigation.playing_context_set(Some(PlaylistContext { root: GrantedRoot::new("r", "Music"), playlist, tracks }));
@@ -454,8 +467,22 @@ mod tests {
         AppExtras {
             next_file_id: Some("b".into()),
             tracks: HashMap::from([
-                ("a".into(), TrackDetails { metadata: Some(meta("a", "First Song", "Artist A", 200.0)), cover_art_uri: Some("file://a.png".into()), ..Default::default() }),
-                ("b".into(), TrackDetails { metadata: Some(meta("b", "Second Song", "Artist B", 240.0)), cover_art_uri: Some("file://b.png".into()), ..Default::default() }),
+                (
+                    "a".into(),
+                    TrackDetails {
+                        metadata: Some(meta("a", "First Song", "Artist A", 200.0)),
+                        cover_art_uri: Some("file://a.png".into()),
+                        ..Default::default()
+                    },
+                ),
+                (
+                    "b".into(),
+                    TrackDetails {
+                        metadata: Some(meta("b", "Second Song", "Artist B", 240.0)),
+                        cover_art_uri: Some("file://b.png".into()),
+                        ..Default::default()
+                    },
+                ),
             ]),
             ..Default::default()
         }
@@ -488,7 +515,12 @@ mod tests {
     #[test]
     fn crossfade_switches_the_displayed_timeline_and_forces_the_tonearm_out() {
         let state = state_with_tracks();
-        let mut live = live(TrackPlayerStatus::Playing, 190.0, 200.0, Some(PendingIncoming { position_seconds: 4.0, duration_seconds: 240.0, fade_duration_seconds: 8.0 }));
+        let mut live = live(
+            TrackPlayerStatus::Playing,
+            190.0,
+            200.0,
+            Some(PendingIncoming { position_seconds: 4.0, duration_seconds: 240.0, fade_duration_seconds: 8.0 }),
+        );
         live.pending_crossfade_file_ids = Some(beatseam_core::playback::CrossfadeFileIds { outgoing: "a".into(), incoming: "b".into() });
         let mut extras = extras();
         // The settled title mirrors the incoming track during a manual skip / natural crossfade once settled.

@@ -14,20 +14,15 @@ mod text_input;
 use std::time::Instant;
 
 use gpui::{
-    AccessibleAction, App, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding,
-    MouseButton, MouseDownEvent, MouseMoveEvent, Orientation, PathBuilder, Role, SharedString,
-    Window, WindowBounds, WindowOptions, actions, canvas, div, fill, point, prelude::*, px, rgb,
-    size, text, uniform_list,
+    AccessibleAction, App, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, Orientation, PathBuilder,
+    Role, SharedString, Window, WindowBounds, WindowOptions, actions, canvas, div, fill, point, prelude::*, px, rgb, size, text, uniform_list,
 };
 use gpui_platform::application;
 use text_input::TextInput;
 
 const ROWS: usize = 5_000;
 
-actions!(
-    spike,
-    [Quit, SliderLeft, SliderRight, SliderHome, SliderEnd, TabNext, TabPrev]
-);
+actions!(spike, [Quit, SliderLeft, SliderRight, SliderHome, SliderEnd, TabNext, TabPrev]);
 
 struct Spike {
     input: Entity<TextInput>,
@@ -75,76 +70,47 @@ impl Render for Spike {
             .p_4()
             .bg(rgb(0x1e1e2e))
             .text_color(rgb(0xcdd6f4))
-            .child(
-                div()
-                    .id("heading")
-                    .role(Role::Heading)
-                    .aria_level(1)
-                    .aria_label("Now playing spike")
-                    .text_xl()
-                    .child(text!("Now playing spike")),
-            )
+            .child(div().id("heading").role(Role::Heading).aria_level(1).aria_label("Now playing spike").text_xl().child(text!("Now playing spike")))
             // Text input
             .child(self.input.clone())
             // Record + tonearm, one labelled image
             .child(
-                div()
-                    .id("record")
-                    .role(Role::Image)
-                    .aria_label("Record spinning, tonearm on the record")
-                    .w(px(220.))
-                    .h(px(220.))
-                    .child(
-                        canvas(
-                            |_, _, _| (),
-                            move |bounds, _, window, _| {
-                                let c = bounds.center();
-                                let r = f32::from(bounds.size.width.min(bounds.size.height)) / 2.0;
-                                let angle = turns * std::f32::consts::TAU;
-                                // Disc: a fan of wedges so the rotation is visible.
-                                for i in 0..24 {
-                                    let a0 = angle + i as f32 * std::f32::consts::TAU / 24.0;
-                                    let a1 = a0 + std::f32::consts::TAU / 24.0;
-                                    let mut pb = PathBuilder::fill();
-                                    pb.move_to(c);
-                                    pb.line_to(point(
-                                        c.x + px(r * a0.cos()),
-                                        c.y + px(r * a0.sin()),
-                                    ));
-                                    pb.line_to(point(
-                                        c.x + px(r * a1.cos()),
-                                        c.y + px(r * a1.sin()),
-                                    ));
-                                    pb.close();
-                                    if let Ok(path) = pb.build() {
-                                        let shade = if i % 2 == 0 { 0x181825 } else { 0x313244 };
-                                        window.paint_path(path, rgb(shade));
-                                    }
-                                }
-                                // Tonearm: a bar pivoting from the top-right corner.
-                                let pivot = point(
-                                    bounds.origin.x + bounds.size.width - px(8.),
-                                    bounds.origin.y + px(8.),
-                                );
-                                let swing = -2.3 + 0.2 * (turns * std::f32::consts::TAU).sin();
-                                let tip = point(
-                                    pivot.x + px(r * 1.1 * swing.cos()),
-                                    pivot.y - px(r * 1.1 * swing.sin()),
-                                );
-                                let mut pb = PathBuilder::stroke(px(6.));
-                                pb.move_to(pivot);
-                                pb.line_to(tip);
+                div().id("record").role(Role::Image).aria_label("Record spinning, tonearm on the record").w(px(220.)).h(px(220.)).child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, _, window, _| {
+                            let c = bounds.center();
+                            let r = f32::from(bounds.size.width.min(bounds.size.height)) / 2.0;
+                            let angle = turns * std::f32::consts::TAU;
+                            // Disc: a fan of wedges so the rotation is visible.
+                            for i in 0..24 {
+                                let a0 = angle + i as f32 * std::f32::consts::TAU / 24.0;
+                                let a1 = a0 + std::f32::consts::TAU / 24.0;
+                                let mut pb = PathBuilder::fill();
+                                pb.move_to(c);
+                                pb.line_to(point(c.x + px(r * a0.cos()), c.y + px(r * a0.sin())));
+                                pb.line_to(point(c.x + px(r * a1.cos()), c.y + px(r * a1.sin())));
+                                pb.close();
                                 if let Ok(path) = pb.build() {
-                                    window.paint_path(path, rgb(0x89b4fa));
+                                    let shade = if i % 2 == 0 { 0x181825 } else { 0x313244 };
+                                    window.paint_path(path, rgb(shade));
                                 }
-                                window.paint_quad(fill(
-                                    Bounds::centered_at(c, size(px(24.), px(24.))),
-                                    rgb(0xf38ba8),
-                                ));
-                            },
-                        )
-                        .size_full(),
-                    ),
+                            }
+                            // Tonearm: a bar pivoting from the top-right corner.
+                            let pivot = point(bounds.origin.x + bounds.size.width - px(8.), bounds.origin.y + px(8.));
+                            let swing = -2.3 + 0.2 * (turns * std::f32::consts::TAU).sin();
+                            let tip = point(pivot.x + px(r * 1.1 * swing.cos()), pivot.y - px(r * 1.1 * swing.sin()));
+                            let mut pb = PathBuilder::stroke(px(6.));
+                            pb.move_to(pivot);
+                            pb.line_to(tip);
+                            if let Ok(path) = pb.build() {
+                                window.paint_path(path, rgb(0x89b4fa));
+                            }
+                            window.paint_quad(fill(Bounds::centered_at(c, size(px(24.), px(24.))), rgb(0xf38ba8)));
+                        },
+                    )
+                    .size_full(),
+                ),
             )
             // Slider
             .child(
@@ -169,12 +135,8 @@ impl Render for Spike {
                             .aria_numeric_value_step(5.0)
                             .track_focus(&self.slider_focus)
                             .key_context("Slider")
-                            .on_action(cx.listener(|s, _: &SliderLeft, _, cx| {
-                                s.set_slider(s.slider - 5.0, cx)
-                            }))
-                            .on_action(cx.listener(|s, _: &SliderRight, _, cx| {
-                                s.set_slider(s.slider + 5.0, cx)
-                            }))
+                            .on_action(cx.listener(|s, _: &SliderLeft, _, cx| s.set_slider(s.slider - 5.0, cx)))
+                            .on_action(cx.listener(|s, _: &SliderRight, _, cx| s.set_slider(s.slider + 5.0, cx)))
                             .on_action(cx.listener(|s, _: &SliderHome, _, cx| s.set_slider(0.0, cx)))
                             .on_action(cx.listener(|s, _: &SliderEnd, _, cx| s.set_slider(100.0, cx)))
                             .on_a11y_action(AccessibleAction::Increment, move |_, _, cx| {
@@ -196,14 +158,8 @@ impl Render for Spike {
                                     s.slider_from_x(e.position.x, cx);
                                 }
                             }))
-                            .on_mouse_up(
-                                MouseButton::Left,
-                                cx.listener(|s, _, _, _| s.dragging = false),
-                            )
-                            .on_mouse_up_out(
-                                MouseButton::Left,
-                                cx.listener(|s, _, _, _| s.dragging = false),
-                            )
+                            .on_mouse_up(MouseButton::Left, cx.listener(|s, _, _, _| s.dragging = false))
+                            .on_mouse_up_out(MouseButton::Left, cx.listener(|s, _, _, _| s.dragging = false))
                             .w(px(240.))
                             .h(px(28.))
                             .rounded_md()
@@ -218,59 +174,45 @@ impl Render for Spike {
                                 .absolute()
                                 .size_full(),
                             )
-                            .child(
-                                div()
-                                    .h_full()
-                                    .w(gpui::relative((self.slider / 100.0) as f32))
-                                    .rounded_md()
-                                    .bg(rgb(0x89b4fa)),
-                            )
+                            .child(div().h_full().w(gpui::relative((self.slider / 100.0) as f32)).rounded_md().bg(rgb(0x89b4fa)))
                     })
                     .child(text!(format!("{:.0}", self.slider))),
             )
             // 5k-row list
             .child(
-                div()
-                    .id("tracks")
-                    .role(Role::List)
-                    .aria_label("Tracks")
-                    .aria_size_of_set(ROWS)
-                    .flex_1()
-                    .min_h(px(0.))
-                    .child(
-                        uniform_list(
-                            "track-rows",
-                            ROWS,
-                            cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
-                                range
-                                    .map(|ix: usize| {
-                                        let label: SharedString =
-                                            format!("Track {} - Artist {}", ix + 1, ix % 97).into();
-                                        let selected = this.selected_row == Some(ix);
-                                        div()
-                                            .id(("track", ix))
-                                            .focusable()
-                                            .tab_stop(false)
-                                            .role(Role::ListItem)
-                                            .aria_label(label.clone())
-                                            .aria_position_in_set(ix + 1)
-                                            .aria_size_of_set(ROWS)
-                                            .aria_selected(selected)
-                                            .px_2()
-                                            .py_1()
-                                            .cursor_pointer()
-                                            .when(selected, |d| d.bg(rgb(0x585b70)))
-                                            .on_click(cx.listener(move |s, _, _, cx| {
-                                                s.selected_row = Some(ix);
-                                                cx.notify();
-                                            }))
-                                            .child(text!(label.clone()))
-                                    })
-                                    .collect()
-                            }),
-                        )
-                        .h_full(),
-                    ),
+                div().id("tracks").role(Role::List).aria_label("Tracks").aria_size_of_set(ROWS).flex_1().min_h(px(0.)).child(
+                    uniform_list(
+                        "track-rows",
+                        ROWS,
+                        cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
+                            range
+                                .map(|ix: usize| {
+                                    let label: SharedString = format!("Track {} - Artist {}", ix + 1, ix % 97).into();
+                                    let selected = this.selected_row == Some(ix);
+                                    div()
+                                        .id(("track", ix))
+                                        .focusable()
+                                        .tab_stop(false)
+                                        .role(Role::ListItem)
+                                        .aria_label(label.clone())
+                                        .aria_position_in_set(ix + 1)
+                                        .aria_size_of_set(ROWS)
+                                        .aria_selected(selected)
+                                        .px_2()
+                                        .py_1()
+                                        .cursor_pointer()
+                                        .when(selected, |d| d.bg(rgb(0x585b70)))
+                                        .on_click(cx.listener(move |s, _, _, cx| {
+                                            s.selected_row = Some(ix);
+                                            cx.notify();
+                                        }))
+                                        .child(text!(label.clone()))
+                                })
+                                .collect()
+                        }),
+                    )
+                    .h_full(),
+                ),
             )
     }
 }
@@ -309,10 +251,7 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("Beatseam GPUI spike".into()),
-                    ..Default::default()
-                }),
+                titlebar: Some(gpui::TitlebarOptions { title: Some("Beatseam GPUI spike".into()), ..Default::default() }),
                 ..Default::default()
             },
             |window, cx| {

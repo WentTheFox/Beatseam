@@ -34,12 +34,7 @@ pub struct AuthConfig {
 
 impl AuthConfig {
     pub fn from_beatseam(beatseam: &BeatseamConfig) -> Self {
-        let origins = beatseam
-            .origins
-            .iter()
-            .map(|origin| origin.trim().trim_end_matches('/').to_owned())
-            .filter(|origin| !origin.is_empty())
-            .collect();
+        let origins = beatseam.origins.iter().map(|origin| origin.trim().trim_end_matches('/').to_owned()).filter(|origin| !origin.is_empty()).collect();
         let setup = beatseam.setup_token.clone().filter(|value| !value.is_empty());
         let open_setup = setup.as_deref().is_some_and(|value| value.eq_ignore_ascii_case("none"));
         let setup_token = if open_setup { None } else { setup };
@@ -63,10 +58,7 @@ impl AuthConfig {
             device_token_idle_ms: 180 * DAY_MS,
             device_wait_ms: beatseam.device_wait_ms,
             auth_rate_limit: beatseam.auth_rate_limit,
-            secret_key_material: load_secret_key(
-                beatseam.secret_key.as_deref().filter(|key| !key.is_empty()),
-                &beatseam.data_dir,
-            ),
+            secret_key_material: load_secret_key(beatseam.secret_key.as_deref().filter(|key| !key.is_empty()), &beatseam.data_dir),
         }
     }
 
@@ -87,32 +79,17 @@ impl AuthConfig {
         {
             return origin.to_owned();
         }
-        let forwarded = request
-            .header("x-forwarded-host")
-            .and_then(|value| value.split(',').next())
-            .map(str::trim)
-            .filter(|value| !value.is_empty());
-        let host = forwarded
-            .or_else(|| request.header("host"))
-            .unwrap_or_default()
-            .to_lowercase();
+        let forwarded = request.header("x-forwarded-host").and_then(|value| value.split(',').next()).map(str::trim).filter(|value| !value.is_empty());
+        let host = forwarded.or_else(|| request.header("host")).unwrap_or_default().to_lowercase();
         let host_matches = allowed.iter().find(|candidate| {
-            url::Url::parse(candidate)
-                .ok()
-                .and_then(|url| url.host_str().map(str::to_lowercase))
-                .is_some_and(|candidate_host| candidate_host == host)
+            url::Url::parse(candidate).ok().and_then(|url| url.host_str().map(str::to_lowercase)).is_some_and(|candidate_host| candidate_host == host)
         });
-        host_matches
-            .cloned()
-            .unwrap_or_else(|| allowed.first().cloned().unwrap_or_else(|| request.origin()))
+        host_matches.cloned().unwrap_or_else(|| allowed.first().cloned().unwrap_or_else(|| request.origin()))
     }
 
     /// The passkey relying-party ID: the hostname of the origin in use.
     pub fn rp_id(&self, request: &laravel::http::Request) -> String {
-        url::Url::parse(&self.request_origin(request))
-            .ok()
-            .and_then(|url| url.host_str().map(str::to_owned))
-            .unwrap_or_else(|| "localhost".to_owned())
+        url::Url::parse(&self.request_origin(request)).ok().and_then(|url| url.host_str().map(str::to_owned)).unwrap_or_else(|| "localhost".to_owned())
     }
 
     /// Cookies are Secure whenever the site is served over https.
@@ -148,8 +125,6 @@ pub fn load_secret_key(configured: Option<&str>, data_dir: &str) -> String {
             }
             key
         }
-        Err(_) => std::fs::read_to_string(&key_file)
-            .map(|contents| contents.trim().to_owned())
-            .unwrap_or(key),
+        Err(_) => std::fs::read_to_string(&key_file).map(|contents| contents.trim().to_owned()).unwrap_or(key),
     }
 }

@@ -4,4 +4,6 @@ mod memory;
 mod types;
 
 pub use memory::MemoryLibraryStore;
-pub use types::{AnalysisResult, LibraryStore, LoopMode, LyricsScope, OpenedPlaylist, PlaybackState, PlaylistRecord, StoreError, TrackRecord, track_display_name};
+pub use types::{
+    AnalysisResult, LibraryStore, LoopMode, LyricsScope, OpenedPlaylist, PlaybackState, PlaylistRecord, StoreError, TrackRecord, track_display_name,
+};

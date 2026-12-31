@@ -19,8 +19,8 @@ use crate::compatibility::{ApiCompatibility, CompatibilityProblem, check_respons
 use crate::encoding::utf8_decode;
 use crate::mutations::{MutationDto, MutationsRequestDto, MutationsResponseDto};
 use crate::schemas::{
-    API_VERSION, API_VERSION_HEADER, API_VERSION_UNSUPPORTED_CODE, ListTracksQuery, LyricsAssignRequestDto, LyricsDto, LyricsReportDto, LyricsReportRequestDto, LyricsSaveLineDto, LyricsSaveRequestDto,
-    LyricsSourceDto, Page, TrackDto,
+    API_VERSION, API_VERSION_HEADER, API_VERSION_UNSUPPORTED_CODE, ListTracksQuery, LyricsAssignRequestDto, LyricsDto, LyricsReportDto, LyricsReportRequestDto,
+    LyricsSaveLineDto, LyricsSaveRequestDto, LyricsSourceDto, Page, TrackDto,
 };
 use crate::sync::{SyncChangesResponseDto, SyncSnapshotResponseDto};
 use crate::track_key::encode_track_key;
@@ -52,7 +52,10 @@ pub enum ApiClientError {
     ResyncRequired(String),
     /// The server and this app don't speak the same API version. Never retried or worked around: the person has to
     /// update the app or the server (`problem` says which), and `message` already tells them so.
-    Version { message: String, problem: CompatibilityProblem },
+    Version {
+        message: String,
+        problem: CompatibilityProblem,
+    },
     /// The server can't be reached at all (offline, wrong address, down, no answer in time) - as opposed to answering
     /// with an error.
     Network(String),
@@ -187,7 +190,14 @@ impl<T: HttpTransport> ApiClient<T> {
     }
 
     /// Performs a request, turning "couldn't connect" and "server said no" into distinct errors.
-    async fn send(&self, method: Method, path: &str, body: Option<String>, signal: Option<&AbortSignal>, timeout_ms: Option<u64>) -> Result<HttpResponse, ApiClientError> {
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<String>,
+        signal: Option<&AbortSignal>,
+        timeout_ms: Option<u64>,
+    ) -> Result<HttpResponse, ApiClientError> {
         let extra: &[(&str, &str)] = if body.is_some() { &[("content-type", "application/json")] } else { &[] };
         let request = HttpRequest {
             method,
@@ -217,7 +227,14 @@ impl<T: HttpTransport> ApiClient<T> {
         Err(ApiClientError::Api(ApiError { status: response.status, message, code }))
     }
 
-    async fn request<R: DeserializeOwned>(&self, method: Method, path: &str, body: Option<String>, signal: Option<&AbortSignal>, timeout_ms: Option<u64>) -> Result<R, ApiClientError> {
+    async fn request<R: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<String>,
+        signal: Option<&AbortSignal>,
+        timeout_ms: Option<u64>,
+    ) -> Result<R, ApiClientError> {
         let response = self.send(method, path, body, signal, timeout_ms).await?;
         serde_json::from_slice(&response.body).map_err(|e| ApiClientError::Decode(format!("{path}: {e}")))
     }
@@ -252,9 +269,18 @@ impl<T: HttpTransport> ApiClient<T> {
 
     /// The whole native sign-in: ask for a code, hand it to `on_progress` for display, then wait for the user to
     /// approve it in a browser. The waiting is a chain of held-open requests, not a timer.
-    pub async fn sign_in_with_device_code(&self, device_name: &str, mut on_progress: impl FnMut(DeviceSignInProgress), signal: Option<&AbortSignal>) -> Result<DeviceSignInResult, ApiClientError> {
+    pub async fn sign_in_with_device_code(
+        &self,
+        device_name: &str,
+        mut on_progress: impl FnMut(DeviceSignInProgress),
+        signal: Option<&AbortSignal>,
+    ) -> Result<DeviceSignInResult, ApiClientError> {
         let grant = self.device_code(device_name).await?;
-        on_progress(DeviceSignInProgress::Code { user_code: grant.user_code, verification_uri: grant.verification_uri, expires_in_seconds: grant.expires_in_seconds });
+        on_progress(DeviceSignInProgress::Code {
+            user_code: grant.user_code,
+            verification_uri: grant.verification_uri,
+            expires_in_seconds: grant.expires_in_seconds,
+        });
         while !signal.is_some_and(AbortSignal::is_aborted) {
             let result = self.device_wait(&grant.device_code, signal).await?;
             on_progress(DeviceSignInProgress::Waiting);
@@ -489,7 +515,10 @@ mod tests {
     fn refuses_a_server_that_has_moved_past_the_app_telling_the_person_to_update_the_app() {
         let t = Scripted::new([json_with_versions(200, STATUS, "2")]);
         let err = block_on(client(&t).auth_status()).unwrap_err();
-        assert!(matches!(&err, ApiClientError::Version { problem: CompatibilityProblem::AppTooOld, message } if message.contains("newer version of the app")), "{err:?}");
+        assert!(
+            matches!(&err, ApiClientError::Version { problem: CompatibilityProblem::AppTooOld, message } if message.contains("newer version of the app")),
+            "{err:?}"
+        );
         assert_eq!((err.status(), err.code()), (Some(426), Some("api_version_unsupported")));
     }
 

@@ -49,15 +49,7 @@ pub(crate) fn render_playlist_pane<H: UiHost + 'static>(
                             .flex()
                             .flex_col()
                             .min_w(px(0.0))
-                            .child(
-                                div()
-                                    
-                                    .text_size(px(19.0))
-                                    .line_height(px(24.0))
-                                    .font_weight(gpui::FontWeight::BOLD)
-                                    .truncate()
-                                    .child(playlist.title.clone()),
-                            )
+                            .child(div().text_size(px(19.0)).line_height(px(24.0)).font_weight(gpui::FontWeight::BOLD).truncate().child(playlist.title.clone()))
                             .child(
                                 div()
                                     .text_size(px(12.0))
@@ -105,40 +97,13 @@ pub(crate) fn render_playlist_pane<H: UiHost + 'static>(
         ));
     }
     if let Some(label) = &playlist.track_list.selected_count_label {
-        toolbar.push(
-            div()
-                .flex()
-                .items_center()
-                .h(px(34.0))
-                .px(px(8.0))
-                .text_color(palette.text_alpha(0.7))
-                .child(label.clone())
-                .into_any_element(),
-        );
+        toolbar.push(div().flex().items_center().h(px(34.0)).px(px(8.0)).text_color(palette.text_alpha(0.7)).child(label.clone()).into_any_element());
     }
     if !toolbar.is_empty() {
-        column.push(
-            div()
-                .w_full()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .gap(px(8.0))
-                .px(px(16.0))
-                .pt(px(10.0))
-                .children(toolbar)
-                .into_any_element(),
-        );
+        column.push(div().w_full().flex().flex_row().flex_wrap().gap(px(8.0)).px(px(16.0)).pt(px(10.0)).children(toolbar).into_any_element());
     }
     if let Some(notice) = &playlist.notice {
-        column.push(
-            div()
-                .px(px(16.0))
-                .pt(px(10.0))
-                .text_color(palette.text_alpha(0.7))
-                .child(notice.clone())
-                .into_any_element(),
-        );
+        column.push(div().px(px(16.0)).pt(px(10.0)).text_color(palette.text_alpha(0.7)).child(notice.clone()).into_any_element());
     }
 
     let mut rows: Vec<AnyElement> = Vec::new();
@@ -206,27 +171,14 @@ pub(crate) fn render_playlist_pane<H: UiHost + 'static>(
                             .child(row.title.clone()),
                     )
                     .when_some(row.subtitle.clone(), |d, subtitle| {
-                        d.child(
-                            div()
-                                .text_size(px(12.0))
-                                .line_height(px(16.0))
-                                .text_color(palette.text_alpha(0.6))
-                                .truncate()
-                                .child(subtitle),
-                        )
+                        d.child(div().text_size(px(12.0)).line_height(px(16.0)).text_color(palette.text_alpha(0.6)).truncate().child(subtitle))
                     }),
             );
         if !indicators.is_empty() {
             row_el = row_el.child(div().flex().flex_row().items_center().gap(px(4.0)).flex_none().children(indicators));
         }
         if let Some(duration) = &row.duration_label {
-            row_el = row_el.child(
-                div()
-                    .flex_none()
-                    .text_size(px(12.0))
-                    .text_color(palette.text_alpha(0.6))
-                    .child(duration.clone()),
-            );
+            row_el = row_el.child(div().flex_none().text_size(px(12.0)).text_color(palette.text_alpha(0.6)).child(duration.clone()));
         }
         let mut row_actions: Vec<AnyElement> = Vec::new();
         if let Some(before) = &row.insert_before {
@@ -275,15 +227,7 @@ pub(crate) fn render_playlist_pane<H: UiHost + 'static>(
     }
 
     if let Some(empty) = &playlist.empty_message {
-        column.push(
-            div()
-                .w_full()
-                .py(px(28.0))
-                .text_center()
-                .text_color(palette.text_alpha(0.6))
-                .child(empty.clone())
-                .into_any_element(),
-        );
+        column.push(div().w_full().py(px(28.0)).text_center().text_color(palette.text_alpha(0.6)).child(empty.clone()).into_any_element());
     }
     if let Some(action) = &playlist.add_track_dialog_action {
         column.push(

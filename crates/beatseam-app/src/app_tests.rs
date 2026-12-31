@@ -68,7 +68,13 @@ impl LibraryJobs for FakeJobs {
     fn prune_orphans(&self, granted_root_ids: Vec<String>) {
         self.log.borrow_mut().pruned.push(granted_root_ids);
     }
-    fn match_lyrics(&self, scopes: Vec<beatseam_core::library_store::LyricsScope>, tracks: Vec<beatseam_core::library_store::TrackRecord>, callbacks: LyricsMatchCallbacks, _priority: Rc<dyn Fn() -> Vec<String>>) {
+    fn match_lyrics(
+        &self,
+        scopes: Vec<beatseam_core::library_store::LyricsScope>,
+        tracks: Vec<beatseam_core::library_store::TrackRecord>,
+        callbacks: LyricsMatchCallbacks,
+        _priority: Rc<dyn Fn() -> Vec<String>>,
+    ) {
         let mut log = self.log.borrow_mut();
         log.lyrics_matches.push((scopes.len(), tracks.len()));
         log.callbacks = Some(callbacks);
@@ -85,25 +91,55 @@ impl LibraryJobs for FakeJobs {
     }
     async fn user_playlist_create(&self, name: &str, file_ids: &[String]) -> Result<beatseam_core::library_store::PlaylistRecord, String> {
         self.log.borrow_mut().user_ops.push(format!("create {name} {}", file_ids.join(",")));
-        let record = beatseam_core::library_store::PlaylistRecord { id: "user:new".into(), root_id: "root-1".into(), file_id: "user:new".into(), name: name.into(), track_file_ids: file_ids.to_vec() };
+        let record = beatseam_core::library_store::PlaylistRecord {
+            id: "user:new".into(),
+            root_id: "root-1".into(),
+            file_id: "user:new".into(),
+            name: name.into(),
+            track_file_ids: file_ids.to_vec(),
+        };
         self.store.upsert_playlist(record.clone()).await.map_err(|e| e.to_string())?;
         Ok(record)
     }
     async fn user_playlist_add(&self, id: &str, file_ids: &[String], at_start: bool) -> Result<beatseam_core::library_store::PlaylistRecord, String> {
         self.log.borrow_mut().user_ops.push(format!("add {id} {} {at_start}", file_ids.join(",")));
-        Ok(beatseam_core::library_store::PlaylistRecord { id: id.into(), root_id: "root-1".into(), file_id: id.into(), name: id.into(), track_file_ids: vec![] })
+        Ok(beatseam_core::library_store::PlaylistRecord {
+            id: id.into(),
+            root_id: "root-1".into(),
+            file_id: id.into(),
+            name: id.into(),
+            track_file_ids: vec![],
+        })
     }
     async fn user_playlist_remove(&self, id: &str, file_ids: &[String]) -> Result<beatseam_core::library_store::PlaylistRecord, String> {
         self.log.borrow_mut().user_ops.push(format!("remove {id} {}", file_ids.join(",")));
-        Ok(beatseam_core::library_store::PlaylistRecord { id: id.into(), root_id: "root-1".into(), file_id: id.into(), name: id.into(), track_file_ids: vec![] })
+        Ok(beatseam_core::library_store::PlaylistRecord {
+            id: id.into(),
+            root_id: "root-1".into(),
+            file_id: id.into(),
+            name: id.into(),
+            track_file_ids: vec![],
+        })
     }
     async fn user_playlist_set(&self, id: &str, file_ids: &[String]) -> Result<beatseam_core::library_store::PlaylistRecord, String> {
         self.log.borrow_mut().user_ops.push(format!("set {id} {}", file_ids.join(",")));
-        Ok(beatseam_core::library_store::PlaylistRecord { id: id.into(), root_id: "root-1".into(), file_id: id.into(), name: id.into(), track_file_ids: file_ids.to_vec() })
+        Ok(beatseam_core::library_store::PlaylistRecord {
+            id: id.into(),
+            root_id: "root-1".into(),
+            file_id: id.into(),
+            name: id.into(),
+            track_file_ids: file_ids.to_vec(),
+        })
     }
     async fn user_playlist_rename(&self, id: &str, name: &str) -> Result<beatseam_core::library_store::PlaylistRecord, String> {
         self.log.borrow_mut().user_ops.push(format!("rename {id} {name}"));
-        Ok(beatseam_core::library_store::PlaylistRecord { id: id.into(), root_id: "root-1".into(), file_id: id.into(), name: name.trim().into(), track_file_ids: vec![] })
+        Ok(beatseam_core::library_store::PlaylistRecord {
+            id: id.into(),
+            root_id: "root-1".into(),
+            file_id: id.into(),
+            name: name.trim().into(),
+            track_file_ids: vec![],
+        })
     }
     async fn user_playlist_delete(&self, id: &str) -> Result<(), String> {
         self.log.borrow_mut().user_ops.push(format!("delete {id}"));
@@ -145,7 +181,13 @@ fn fixture_with(files: &[(&str, &str)], roots: Vec<GrantedRoot>, failing_roots: 
     let store = Arc::new(MemoryLibraryStore::new());
     let log: Rc<RefCell<JobLog>> = Rc::default();
     let sync_result: Rc<Cell<Option<bool>>> = Rc::default();
-    let jobs = Rc::new(FakeJobs { file_access: file_access.clone(), store: store.clone(), log: log.clone(), failing_roots: failing_roots.iter().map(|s| s.to_string()).collect(), sync_result: sync_result.clone() });
+    let jobs = Rc::new(FakeJobs {
+        file_access: file_access.clone(),
+        store: store.clone(),
+        log: log.clone(),
+        failing_roots: failing_roots.iter().map(|s| s.to_string()).collect(),
+        sync_result: sync_result.clone(),
+    });
     let resolve_track: ResolveTrack = Rc::new(|id: &str| {
         let id = id.to_owned();
         Box::pin(async move { Ok(FileRef { id: id.clone(), name: id.clone(), relative_path: id, size_bytes: 1, last_modified_ms: 0.0 }) })
@@ -223,7 +265,10 @@ fn restores_the_last_playlist_and_track_paused_and_shows_the_playlist_screen() {
     assert!(!f.read(|s| s.restore.is_restoring), "the restore finished");
     assert!(f.read(|s| s.persistence.ready));
     assert_eq!(f.read(|s| s.navigation.playing_context.as_ref().map(|c| c.playlist.id.clone())).as_deref(), Some("Mix.m3u8"));
-    assert!(matches!(f.read(|s| s.navigation.screen.clone()), ScreenState::Playlist(c) if c.playlist.id == "Mix.m3u8"), "a state saved before the opened playlist was tracked falls back to the playing one");
+    assert!(
+        matches!(f.read(|s| s.navigation.screen.clone()), ScreenState::Playlist(c) if c.playlist.id == "Mix.m3u8"),
+        "a state saved before the opened playlist was tracked falls back to the playing one"
+    );
     assert!(f.read(|s| s.navigation.now_playing_open));
 
     let player = f.app.publish_live();
@@ -232,7 +277,10 @@ fn restores_the_last_playlist_and_track_paused_and_shows_the_playlist_screen() {
     assert_eq!(player.track.position_seconds, 30.0);
     assert_eq!((player.loop_mode, f.app.store().read(|s| s.playback.coarse.current_file_id.clone())), (LoopMode::All, Some("Track B.mp3".into())));
     assert!(f.engine.starts().is_empty(), "nothing started playing");
-    assert_eq!(f.read(|s| s.restore.completed_steps.clone()), [RestoringStep::ListingFolders, RestoringStep::RestoringPlayback, RestoringStep::ScanningLibrary, RestoringStep::LoadingPlaylist]);
+    assert_eq!(
+        f.read(|s| s.restore.completed_steps.clone()),
+        [RestoringStep::ListingFolders, RestoringStep::RestoringPlayback, RestoringStep::ScanningLibrary, RestoringStep::LoadingPlaylist]
+    );
 }
 
 #[test]
@@ -252,7 +300,11 @@ fn a_saved_library_screen_is_restored_as_the_library_and_a_different_open_playli
     assert!(f.read(|s| s.navigation.playing_context.is_some()), "though a track is playing");
 
     let g = fixture();
-    g.restore(Some(PlaybackState { opened_playlist_id: OpenedPlaylist::Playlist("Other.m3u8".into()), opened_root_id: Some("root-1".into()), ..stored_state() }));
+    g.restore(Some(PlaybackState {
+        opened_playlist_id: OpenedPlaylist::Playlist("Other.m3u8".into()),
+        opened_root_id: Some("root-1".into()),
+        ..stored_state()
+    }));
     assert!(matches!(g.read(|s| s.navigation.screen.clone()), ScreenState::Playlist(c) if c.playlist.id == "Other.m3u8"));
     assert_eq!(g.read(|s| s.navigation.playing_context.as_ref().map(|c| c.playlist.id.clone())).as_deref(), Some("Mix.m3u8"));
 
@@ -382,7 +434,10 @@ fn lyrics_roots_are_never_scanned_as_libraries_but_become_lyrics_scopes_and_star
     let f = fixture_with(&LIBRARY, vec![root(), lyrics_root], &[]);
     block_on_pool(&f, async_refresh(&f, true)).unwrap();
     assert_eq!(f.read(|s| s.library.roots.len()), 1);
-    assert_eq!(f.read(|s| s.library.lyrics_scopes.clone()), [beatseam_core::library_store::LyricsScope { root_id: "lyr".into(), relative_path: String::new() }]);
+    assert_eq!(
+        f.read(|s| s.library.lyrics_scopes.clone()),
+        [beatseam_core::library_store::LyricsScope { root_id: "lyr".into(), relative_path: String::new() }]
+    );
     assert!(f.read(|s| s.restore.has_lyrics_scopes));
     assert_eq!(f.log.borrow().lyrics_matches, [(1, 2)], "one scope; the two tracks a playlist references (a scan is playlist-first)");
 }
@@ -447,7 +502,12 @@ fn listing_the_roots_failing_ends_the_loading_state_and_reports_the_error() {
         async fn revoke_root(&self, _r: &str) -> Result<(), FileAccessError> {
             Ok(())
         }
-        async fn list_directory(&self, _r: &str, _p: Option<&str>, _o: beatseam_core::file_access::CallOptions) -> Result<Vec<beatseam_core::file_access::DirectoryEntry>, FileAccessError> {
+        async fn list_directory(
+            &self,
+            _r: &str,
+            _p: Option<&str>,
+            _o: beatseam_core::file_access::CallOptions,
+        ) -> Result<Vec<beatseam_core::file_access::DirectoryEntry>, FileAccessError> {
             Ok(vec![])
         }
         async fn read_file_bytes(&self, _f: &FileRef, _o: beatseam_core::file_access::CallOptions) -> Result<Vec<u8>, FileAccessError> {
@@ -461,13 +521,19 @@ fn listing_the_roots_failing_ends_the_loading_state_and_reports_the_error() {
         }
     }
     let f = fixture();
-    let jobs = Rc::new(FakeJobs { file_access: f.file_access.clone(), store: f.store.clone(), log: f.log.clone(), failing_roots: vec![], sync_result: Rc::default() });
+    let jobs =
+        Rc::new(FakeJobs { file_access: f.file_access.clone(), store: f.store.clone(), log: f.log.clone(), failing_roots: vec![], sync_result: Rc::default() });
     let app: App<Failing, MemoryFileAccess, MemoryLibraryStore, FakeEngine, TestRuntime, FakeJobs> = App::new(AppConfig {
         store: Rc::new(Store::new(AppState::default())),
         file_access: Arc::new(Failing),
         background_file_access: f.file_access.clone(),
         library_store: f.store.clone(),
-        player: PlaylistPlayer::new(f.engine.clone(), Arc::new(f.runtime.clone()), Rc::new(|_: &str| Box::pin(async { Err("none".to_owned()) })), PlaylistPlayerOptions::default()),
+        player: PlaylistPlayer::new(
+            f.engine.clone(),
+            Arc::new(f.runtime.clone()),
+            Rc::new(|_: &str| Box::pin(async { Err("none".to_owned()) })),
+            PlaylistPlayerOptions::default(),
+        ),
         live: Rc::new(LivePlayback::new(f.app.publish_live())),
         jobs,
         runtime: Arc::new(f.runtime.clone()),
@@ -552,12 +618,21 @@ fn syncing_the_server_library_reloads_settings_and_the_library_only_when_somethi
 fn updating_settings_applies_them_writes_them_pushes_the_crossfade_to_the_player_and_queues_synced_ones() {
     let f = fixture();
     f.server_active.set(true);
-    f.app.update_settings(SettingsPatch { crossfade_seconds: Some(3.0), lyrics_enabled: Some(false), discord_rich_presence_enabled: Some(false), ..Default::default() });
+    f.app.update_settings(SettingsPatch {
+        crossfade_seconds: Some(3.0),
+        lyrics_enabled: Some(false),
+        discord_rich_presence_enabled: Some(false),
+        ..Default::default()
+    });
     f.settle();
     assert_eq!((f.read(|s| s.settings.values.crossfade_seconds), f.read(|s| s.settings.values.lyrics_enabled)), (3.0, false));
     assert_eq!(block_on(f.store.get_setting("settings.crossfadeSeconds")).unwrap().as_deref(), Some("3"));
     assert_eq!(block_on(f.store.get_setting("settings.discordRichPresenceEnabled")).unwrap().as_deref(), Some("0"));
-    assert_eq!(*f.synced_settings.borrow(), [("settings.crossfadeSeconds".to_owned(), "3".to_owned()), ("settings.lyricsEnabled".to_owned(), "0".to_owned())], "the per-device Discord setting is not synced");
+    assert_eq!(
+        *f.synced_settings.borrow(),
+        [("settings.crossfadeSeconds".to_owned(), "3".to_owned()), ("settings.lyricsEnabled".to_owned(), "0".to_owned())],
+        "the per-device Discord setting is not synced"
+    );
 }
 
 #[test]

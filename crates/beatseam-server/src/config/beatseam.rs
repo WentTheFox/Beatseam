@@ -50,8 +50,6 @@ pub struct BeatseamConfig {
 impl BeatseamConfig {
     /// The generated first-run setup token, when neither configured nor open setup.
     pub fn open_setup(&self) -> bool {
-        self.setup_token
-            .as_deref()
-            .is_some_and(|value| value.eq_ignore_ascii_case("none"))
+        self.setup_token.as_deref().is_some_and(|value| value.eq_ignore_ascii_case("none"))
     }
 }

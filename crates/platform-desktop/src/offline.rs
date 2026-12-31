@@ -26,11 +26,7 @@ impl FsOfflineBackend {
         for byte in file_id.bytes() {
             hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
         }
-        let sanitized: String = file_id
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
-            .take(80)
-            .collect();
+        let sanitized: String = file_id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' }).take(80).collect();
         let stem = format!("{sanitized}-{hash:016x}");
         (self.dir.join(format!("{stem}.bin")), self.dir.join(format!("{stem}.id")))
     }

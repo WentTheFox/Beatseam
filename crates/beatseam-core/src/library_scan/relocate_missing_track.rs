@@ -11,7 +11,12 @@ use crate::playlist::{format_m3u8, parse_m3u8, relativize_m3u8_entry_path, resol
 ///
 /// Requires `FileAccess::write_file_text`, which not every adapter supports - it fails there rather than silently doing
 /// nothing, same as playlist-from-folder's own write. Doesn't touch the library store: the caller rescans afterwards.
-pub async fn relocate_missing_track<F: FileAccess>(file_access: &F, root_id: &str, old_relative_path: &str, new_relative_path: &str) -> Result<usize, LibraryError> {
+pub async fn relocate_missing_track<F: FileAccess>(
+    file_access: &F,
+    root_id: &str,
+    old_relative_path: &str,
+    new_relative_path: &str,
+) -> Result<usize, LibraryError> {
     let walked = walk_directory(file_access, root_id, None, None, None).await?;
     let mut rewritten_count = 0;
 

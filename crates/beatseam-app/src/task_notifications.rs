@@ -111,7 +111,17 @@ where
             }
             let total = task.progress.as_ref().map_or(0, |p| p.total);
             if total > 0 {
-                self.app.upsert_notification(ProgressNotification { entry: ProgressUpsert { id: id.clone(), title: task.label.clone(), detail: None, progress: Some(NotificationProgress { current: total, total, done: true }), action_label: None, status: None }, action: None });
+                self.app.upsert_notification(ProgressNotification {
+                    entry: ProgressUpsert {
+                        id: id.clone(),
+                        title: task.label.clone(),
+                        detail: None,
+                        progress: Some(NotificationProgress { current: total, total, done: true }),
+                        action_label: None,
+                        status: None,
+                    },
+                    action: None,
+                });
                 self.schedule_dismiss(id);
             } else {
                 self.app.dismiss_notification(id);
@@ -123,14 +133,21 @@ where
                 Some(detail) => format!("{} - {detail}", task.label),
                 None => task.label.clone(),
             };
-            let progress = NotificationProgress { current: task.progress.as_ref().map_or(0, |p| p.current), total: task.progress.as_ref().map_or(0, |p| p.total), done: false };
+            let progress = NotificationProgress {
+                current: task.progress.as_ref().map_or(0, |p| p.current),
+                total: task.progress.as_ref().map_or(0, |p| p.total),
+                done: false,
+            };
             let status = match task.state {
                 TaskState::Running => None,
                 TaskState::Queued => Some(NotificationStatus::Queued),
                 TaskState::Paused => Some(NotificationStatus::Paused),
             };
             let action = task.cancel.clone().map(|cancel| ("Cancel".to_owned(), Rc::new(move || cancel()) as Rc<dyn Fn()>));
-            self.app.upsert_notification(ProgressNotification { entry: ProgressUpsert { id: task.id.clone(), title, detail: None, progress: Some(progress), action_label: None, status }, action });
+            self.app.upsert_notification(ProgressNotification {
+                entry: ProgressUpsert { id: task.id.clone(), title, detail: None, progress: Some(progress), action_label: None, status },
+                action,
+            });
         }
         *self.previous.borrow_mut() = current;
     }

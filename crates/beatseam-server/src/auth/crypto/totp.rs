@@ -58,13 +58,7 @@ pub fn hotp(secret: &[u8], counter: u64) -> String {
     mac.update(&counter.to_be_bytes());
     let digest = mac.finalize().into_bytes();
     let offset = (digest[digest.len() - 1] & 0x0f) as usize;
-    let code = (u32::from_be_bytes([
-        digest[offset],
-        digest[offset + 1],
-        digest[offset + 2],
-        digest[offset + 3],
-    ]) & 0x7fff_ffff)
-        % 10_u32.pow(DIGITS);
+    let code = (u32::from_be_bytes([digest[offset], digest[offset + 1], digest[offset + 2], digest[offset + 3]]) & 0x7fff_ffff) % 10_u32.pow(DIGITS);
     format!("{code:0width$}", width = DIGITS as usize)
 }
 

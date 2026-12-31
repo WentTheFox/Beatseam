@@ -84,12 +84,7 @@ pub struct BeatseamCore {
 impl BeatseamCore {
     /// Opens the library under `data_dir` and restores the last session.
     #[uniffi::constructor]
-    pub fn new(
-        data_dir: String,
-        device_name: String,
-        secrets: Box<dyn SecretStorage>,
-        listener: Box<dyn AppListener>,
-    ) -> Result<Arc<Self>, BootError> {
+    pub fn new(data_dir: String, device_name: String, secrets: Box<dyn SecretStorage>, listener: Box<dyn AppListener>) -> Result<Arc<Self>, BootError> {
         logging::install();
         let (commands, inbox) = channel();
         let (booted_tx, booted) = channel();

@@ -1,5 +1,5 @@
-use laravel::http::{IntoResponse, Json, Request, Response, StatusCode};
 use laravel::errors::Status;
+use laravel::http::{IntoResponse, Json, Request, Response, StatusCode};
 use serde_json::{Value, json};
 use thiserror::Error;
 
@@ -69,13 +69,8 @@ impl ApiFailure {
 
     fn body(&self, status: StatusCode) -> Value {
         let (message, code) = match self {
-            Self::BadRequest { message }
-            | Self::Unauthorized { message }
-            | Self::NotFound { message }
-            | Self::TooManyRequests { message } => (message, None),
-            Self::Forbidden { message, code }
-            | Self::Conflict { message, code }
-            | Self::Gone { message, code } => (message, *code),
+            Self::BadRequest { message } | Self::Unauthorized { message } | Self::NotFound { message } | Self::TooManyRequests { message } => (message, None),
+            Self::Forbidden { message, code } | Self::Conflict { message, code } | Self::Gone { message, code } => (message, *code),
         };
         let mut body = json!({ "statusCode": status.as_u16(), "message": message });
         if let Some(code) = code {

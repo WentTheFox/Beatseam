@@ -265,10 +265,10 @@ fn find_mp3_frame_header(bytes: &[u8], from: usize) -> Option<Mp3Frame> {
 
 fn samples_per_frame(mpeg_version_bits: u8, layer_bits: u8) -> u32 {
     match layer_bits {
-        0b11 => 384,                                  // Layer1
-        0b10 => 1152,                                 // Layer2
-        _ if mpeg_version_bits == 0b11 => 1152,       // Layer3, MPEG1
-        _ => 576,                                     // Layer3, MPEG2/2.5
+        0b11 => 384,                            // Layer1
+        0b10 => 1152,                           // Layer2
+        _ if mpeg_version_bits == 0b11 => 1152, // Layer3, MPEG1
+        _ => 576,                               // Layer3, MPEG2/2.5
     }
 }
 
@@ -279,7 +279,15 @@ fn parse_mp3_duration(bytes: &[u8], total_size_bytes: u64) -> Option<f64> {
     let is_mpeg1 = frame.mpeg_version_bits == 0b11;
     let is_mono = frame.channel_mode_bits == 0b11;
     // Xing/Info sits after the side-info block, whose size depends on MPEG version and channel mode.
-    let xing_offset = frame.offset + 4 + if is_mpeg1 { if is_mono { 17 } else { 32 } } else if is_mono { 9 } else { 17 };
+    let xing_offset = frame.offset
+        + 4
+        + if is_mpeg1 {
+            if is_mono { 17 } else { 32 }
+        } else if is_mono {
+            9
+        } else {
+            17
+        };
     if (matches_ascii(bytes, xing_offset, "Xing") || matches_ascii(bytes, xing_offset, "Info")) && xing_offset + 8 <= bytes.len() {
         let flags = read_u32_be(bytes, xing_offset + 4);
         if flags & 0x1 != 0 {
@@ -359,7 +367,16 @@ mod tests {
 
     fn build_wav(sample_rate: u32, channels: u16, bits: u16, data_bytes: usize) -> Vec<u8> {
         let byte_rate = sample_rate * channels as u32 * (bits as u32 / 8);
-        let fmt = cat(&[&ascii("fmt "), &16u32.to_le_bytes(), &1u16.to_le_bytes(), &channels.to_le_bytes(), &sample_rate.to_le_bytes(), &byte_rate.to_le_bytes(), &(channels * bits / 8).to_le_bytes(), &bits.to_le_bytes()]);
+        let fmt = cat(&[
+            &ascii("fmt "),
+            &16u32.to_le_bytes(),
+            &1u16.to_le_bytes(),
+            &channels.to_le_bytes(),
+            &sample_rate.to_le_bytes(),
+            &byte_rate.to_le_bytes(),
+            &(channels * bits / 8).to_le_bytes(),
+            &bits.to_le_bytes(),
+        ]);
         let data = cat(&[&ascii("data"), &(data_bytes as u32).to_le_bytes(), &vec![0; data_bytes]]);
         let riff_size = (4 + fmt.len() + data.len()) as u32;
         cat(&[&ascii("RIFF"), &riff_size.to_le_bytes(), &ascii("WAVE"), &fmt, &data])

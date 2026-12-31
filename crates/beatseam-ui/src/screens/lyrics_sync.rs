@@ -25,7 +25,6 @@ pub fn bind_lyrics_sync_keys(cx: &mut App) {
     ]);
 }
 
-
 use crate::app_view::{BeatseamAppView, UiHost, button, click_action, icon_button};
 use crate::theme::Palette;
 use crate::widgets::*;
@@ -94,13 +93,7 @@ pub(crate) fn render_lyrics_sync<H: UiHost + 'static>(
             .flex_row()
             .items_center()
             .justify_between()
-            .child(
-                div()
-                    
-                    .text_size(px(19.0))
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .child("Sync lyrics"),
-            )
+            .child(div().text_size(px(19.0)).font_weight(gpui::FontWeight::BOLD).child("Sync lyrics"))
             .child(caption_text(sync.progress_label.clone(), palette.text_alpha(0.7)))
             .into_any_element(),
     );
@@ -134,14 +127,7 @@ pub(crate) fn render_lyrics_sync<H: UiHost + 'static>(
     } else {
         if let Some(previous) = &sync.previous_text {
             stage.push(
-                div()
-                    .w_full()
-                    .text_center()
-                    .text_size(px(16.0))
-                    .text_color(palette.text_alpha(0.35))
-                    .truncate()
-                    .child(previous.clone())
-                    .into_any_element(),
+                div().w_full().text_center().text_size(px(16.0)).text_color(palette.text_alpha(0.35)).truncate().child(previous.clone()).into_any_element(),
             );
         }
         stage.push(
@@ -162,39 +148,14 @@ pub(crate) fn render_lyrics_sync<H: UiHost + 'static>(
                 .bg(palette.accent.alpha(0.10))
                 .cursor_pointer()
                 .on_click(click_action(weak, Action::SyncMark))
-                .child(
-                    div()
-                        .text_center()
-                        .text_size(px(24.0))
-                        .line_height(px(32.0))
-                        .font_weight(gpui::FontWeight::BOLD)
-                        .child(sync.current_text.clone()),
-                )
+                .child(div().text_center().text_size(px(24.0)).line_height(px(32.0)).font_weight(gpui::FontWeight::BOLD).child(sync.current_text.clone()))
                 .into_any_element(),
         );
         if let Some(next) = &sync.next_text {
-            stage.push(
-                div()
-                    .w_full()
-                    .text_center()
-                    .text_size(px(16.0))
-                    .text_color(palette.text_alpha(0.6))
-                    .truncate()
-                    .child(next.clone())
-                    .into_any_element(),
-            );
+            stage.push(div().w_full().text_center().text_size(px(16.0)).text_color(palette.text_alpha(0.6)).truncate().child(next.clone()).into_any_element());
         }
         for line in &sync.upcoming {
-            stage.push(
-                div()
-                    .w_full()
-                    .text_center()
-                    .text_size(px(14.0))
-                    .text_color(palette.text_alpha(0.45))
-                    .truncate()
-                    .child(line.clone())
-                    .into_any_element(),
-            );
+            stage.push(div().w_full().text_center().text_size(px(14.0)).text_color(palette.text_alpha(0.45)).truncate().child(line.clone()).into_any_element());
         }
     }
 
@@ -228,7 +189,17 @@ pub(crate) fn render_lyrics_sync<H: UiHost + 'static>(
             .child(button(weak, "sync-save", "Save", None, Some(Action::SyncSave), !sync.saving, palette, true))
             .child(button(weak, "sync-cancel", "Cancel", None, Some(Action::SyncCancel), !sync.saving, palette, false))
             .child(icon_button(weak, "sync-back", &sync.back.label, Icon::Undo, Some(sync.back.action.clone()), sync.back.enabled, palette, 18.0, None))
-            .child(icon_button(weak, "sync-skip", &sync.skip_line.label, Icon::Delete, Some(sync.skip_line.action.clone()), sync.skip_line.enabled, palette, 18.0, None))
+            .child(icon_button(
+                weak,
+                "sync-skip",
+                &sync.skip_line.label,
+                Icon::Delete,
+                Some(sync.skip_line.action.clone()),
+                sync.skip_line.enabled,
+                palette,
+                18.0,
+                None,
+            ))
             .child(icon_button(
                 weak,
                 "sync-break",
@@ -283,9 +254,7 @@ pub(crate) fn render_lyrics_sync<H: UiHost + 'static>(
             let weak = weak.clone();
             move |back: &SyncKeySeekBack, _, cx| {
                 let _ = back;
-                let _ = weak.update(cx, |view, cx| {
-                    view.act(Action::SyncSeekBy { delta_seconds: -5.0 }, cx)
-                });
+                let _ = weak.update(cx, |view, cx| view.act(Action::SyncSeekBy { delta_seconds: -5.0 }, cx));
             }
         })
         .on_action({
@@ -306,18 +275,6 @@ pub(crate) fn render_lyrics_sync<H: UiHost + 'static>(
                 let _ = weak.update(cx, |view, cx| view.act(Action::SyncSeekBy { delta_seconds: 10.0 }, cx));
             }
         })
-        .child(
-            div()
-                .w_full()
-                .max_w(px(720.0))
-                .flex_1()
-                .min_h(px(0.0))
-                .flex()
-                .flex_col()
-                .gap(px(14.0))
-                .px(px(24.0))
-                .py(px(20.0))
-                .children(center),
-        )
+        .child(div().w_full().max_w(px(720.0)).flex_1().min_h(px(0.0)).flex().flex_col().gap(px(14.0)).px(px(24.0)).py(px(20.0)).children(center))
         .into_any_element()
 }

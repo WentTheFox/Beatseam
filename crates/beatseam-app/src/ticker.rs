@@ -69,7 +69,15 @@ impl<E: AudioEngine + 'static, R: Runtime + 'static> Clone for PlaybackTicker<E,
 
 impl<E: AudioEngine + 'static, R: Runtime + 'static> PlaybackTicker<E, R> {
     pub fn start(options: PlaybackTickerOptions<E, R>) -> Self {
-        let ticker = Self { inner: Rc::new(Inner { options, epoch: Cell::new(0), foreground_running: Cell::new(false), stop_background: RefCell::new(None), subscriptions: RefCell::new(Vec::new()) }) };
+        let ticker = Self {
+            inner: Rc::new(Inner {
+                options,
+                epoch: Cell::new(0),
+                foreground_running: Cell::new(false),
+                stop_background: RefCell::new(None),
+                subscriptions: RefCell::new(Vec::new()),
+            }),
+        };
         let (live, background) = (ticker.inner.options.live.clone(), ticker.inner.options.background.clone());
 
         let this = ticker.clone();
@@ -212,7 +220,12 @@ mod tests {
             let id = id.to_owned();
             Box::pin(async move { Ok(FileRef { id: id.clone(), name: id.clone(), relative_path: id, size_bytes: 1, last_modified_ms: 0.0 }) })
         });
-        let player = PlaylistPlayer::new(engine.clone(), Arc::new(runtime.clone()), resolve, PlaylistPlayerOptions { random: Some(Rc::new(|| 0.5)), ..Default::default() });
+        let player = PlaylistPlayer::new(
+            engine.clone(),
+            Arc::new(runtime.clone()),
+            resolve,
+            PlaylistPlayerOptions { random: Some(Rc::new(|| 0.5)), ..Default::default() },
+        );
         let live = Rc::new(LivePlayback::new(player.get_state()));
         Fixture { pool, runtime, engine, player, live, ticks: Rc::default() }
     }
@@ -220,7 +233,14 @@ mod tests {
     impl Fixture {
         fn start(&self, background: Option<Rc<dyn BackgroundTicks>>) -> PlaybackTicker<FakeEngine, TestRuntime> {
             let ticks = self.ticks.clone();
-            PlaybackTicker::start(PlaybackTickerOptions { live: self.live.clone(), player: self.player.clone(), runtime: Arc::new(self.runtime.clone()), on_tick: Some(Rc::new(move |_| ticks.set(ticks.get() + 1))), interval_ms: PLAYBACK_TICK_MS, background })
+            PlaybackTicker::start(PlaybackTickerOptions {
+                live: self.live.clone(),
+                player: self.player.clone(),
+                runtime: Arc::new(self.runtime.clone()),
+                on_tick: Some(Rc::new(move |_| ticks.set(ticks.get() + 1))),
+                interval_ms: PLAYBACK_TICK_MS,
+                background,
+            })
         }
 
         fn play(&self, ids: &[&str]) {
@@ -252,7 +272,13 @@ mod tests {
             current_file_id: None,
             loop_mode: LoopMode::Off,
             shuffle_enabled: false,
-            track: TrackPlayerState { status: TrackPlayerStatus::Idle, is_audible: false, position_seconds: 0.0, duration_seconds: 0.0, pending_incoming: None },
+            track: TrackPlayerState {
+                status: TrackPlayerStatus::Idle,
+                is_audible: false,
+                position_seconds: 0.0,
+                duration_seconds: 0.0,
+                pending_incoming: None,
+            },
             pending_crossfade_file_ids: None,
             is_loading_for_playback: false,
         }
@@ -262,12 +288,15 @@ mod tests {
     fn only_a_playing_loading_or_crossfading_player_counts_as_active() {
         let mut state = idle_state();
         assert!(!is_playback_active(&state));
-        for (status, active) in [(TrackPlayerStatus::Playing, true), (TrackPlayerStatus::Loading, true), (TrackPlayerStatus::Paused, false), (TrackPlayerStatus::Stopped, false)] {
+        for (status, active) in
+            [(TrackPlayerStatus::Playing, true), (TrackPlayerStatus::Loading, true), (TrackPlayerStatus::Paused, false), (TrackPlayerStatus::Stopped, false)]
+        {
             state.track.status = status;
             assert_eq!(is_playback_active(&state), active, "{status:?}");
         }
         state.track.status = TrackPlayerStatus::Paused;
-        state.track.pending_incoming = Some(beatseam_core::playback::PendingIncoming { position_seconds: 0.0, duration_seconds: 1.0, fade_duration_seconds: 1.0 });
+        state.track.pending_incoming =
+            Some(beatseam_core::playback::PendingIncoming { position_seconds: 0.0, duration_seconds: 1.0, fade_duration_seconds: 1.0 });
         assert!(is_playback_active(&state));
     }
 

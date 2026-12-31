@@ -121,7 +121,8 @@ impl Render for NowPlaying {
                             .id("times")
                             .flex()
                             .justify_between()
-                            .text_size(px(13.)).line_height(px(tokens::LH_SMALL))
+                            .text_size(px(13.))
+                            .line_height(px(tokens::LH_SMALL))
                             .text_color(rgb(tokens::TEXT_DIM))
                             .child(div().id("elapsed").child(text!("1:38")))
                             .child(div().id("total").child(text!(now.duration))),
@@ -129,43 +130,38 @@ impl Render for NowPlaying {
             )
             // up next
             .child(
-                div()
-                    .id("up-next-heading")
-                    .role(Role::Heading)
-                    .aria_level(2)
-                    .aria_label("Up next")
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(text!("Up next")),
+                div().id("up-next-heading").role(Role::Heading).aria_level(2).aria_label("Up next").font_weight(FontWeight::SEMIBOLD).child(text!("Up next")),
             )
-            .child(
+            .child(div().id("up-next").role(Role::List).aria_label("Up next").flex().flex_col().children(self.tracks.iter().enumerate().map(|(i, t)| {
                 div()
-                    .id("up-next")
-                    .role(Role::List)
-                    .aria_label("Up next")
+                    .id(("row", i))
+                    .role(Role::ListItem)
+                    .aria_label(format!("{} {} {}", t.title, t.artist, t.duration))
                     .flex()
-                    .flex_col()
-                    .children(self.tracks.iter().enumerate().map(|(i, t)| {
+                    .justify_between()
+                    .items_center()
+                    .px(px(12.))
+                    .py(px(10.))
+                    .rounded(px(10.))
+                    .when(i == self.current, |d| d.bg(rgb(tokens::SURFACE)))
+                    .child(
+                        div().id(("row-text", i)).flex().flex_col().child(div().id(("row-title", i)).child(text!(t.title))).child(
+                            div()
+                                .id(("row-artist", i))
+                                .text_size(px(13.))
+                                .line_height(px(tokens::LH_SMALL))
+                                .text_color(rgb(tokens::TEXT_DIM))
+                                .child(text!(t.artist)),
+                        ),
+                    )
+                    .child(
                         div()
-                            .id(("row", i))
-                            .role(Role::ListItem)
-                            .aria_label(format!("{} {} {}", t.title, t.artist, t.duration))
-                            .flex()
-                            .justify_between()
-                            .items_center()
-                            .px(px(12.))
-                            .py(px(10.))
-                            .rounded(px(10.))
-                            .when(i == self.current, |d| d.bg(rgb(tokens::SURFACE)))
-                            .child(
-                                div()
-                                    .id(("row-text", i))
-                                    .flex()
-                                    .flex_col()
-                                    .child(div().id(("row-title", i)).child(text!(t.title)))
-                                    .child(div().id(("row-artist", i)).text_size(px(13.)).line_height(px(tokens::LH_SMALL)).text_color(rgb(tokens::TEXT_DIM)).child(text!(t.artist))),
-                            )
-                            .child(div().id(("row-dur", i)).text_size(px(13.)).line_height(px(tokens::LH_SMALL)).text_color(rgb(tokens::TEXT_DIM)).child(text!(t.duration)))
-                    })),
-            )
+                            .id(("row-dur", i))
+                            .text_size(px(13.))
+                            .line_height(px(tokens::LH_SMALL))
+                            .text_color(rgb(tokens::TEXT_DIM))
+                            .child(text!(t.duration)),
+                    )
+            })))
     }
 }

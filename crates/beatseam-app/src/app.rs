@@ -7,12 +7,12 @@ use std::fmt::Display;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use beatseam_core::audio_engine::AudioEngine;
 use beatseam_core::file_access::{FileAccess, FileAccessError, GrantedRoot, RootKind};
 use beatseam_core::library_scan::{LibraryError, LoadRootLibraryOptions, load_root_library};
 use beatseam_core::library_store::{LibraryStore, LyricsScope, PlaybackState, PlaylistRecord, TrackRecord};
 use beatseam_core::lyrics::{LYRICS_MATCHED_COUNT_SETTING_KEY, LyricsLoader};
 use beatseam_core::playback::{PlaylistOptions, PlaylistPlayer};
-use beatseam_core::audio_engine::AudioEngine;
 use beatseam_core::tasks::Runtime;
 use futures_util::future::join_all;
 
@@ -213,11 +213,12 @@ where
         self.spawn(async move {
             if let Ok(synced) = persist_patch(&*this.cfg().library_store, &patch).await
                 && (this.cfg().server_active)()
-                    && let Some(hook) = &this.cfg().on_synced_setting {
-                        for (key, value) in synced {
-                            hook(key, &value);
-                        }
-                    }
+                && let Some(hook) = &this.cfg().on_synced_setting
+            {
+                for (key, value) in synced {
+                    hook(key, &value);
+                }
+            }
         });
     }
 
@@ -279,7 +280,12 @@ where
         let state = self.publish_live();
         let Some(current) = state.current_file_id else { return };
         self.patch_playback(
-            PlaybackPatch { current_track_file_id: Some(Some(current)), position_seconds: Some(state.track.position_seconds), shuffle_order: Some(self.cfg().player.get_shuffle_order()), ..Default::default() },
+            PlaybackPatch {
+                current_track_file_id: Some(Some(current)),
+                position_seconds: Some(state.track.position_seconds),
+                shuffle_order: Some(self.cfg().player.get_shuffle_order()),
+                ..Default::default()
+            },
             0,
         );
     }
@@ -391,7 +397,8 @@ where
 
                     // Re-checked here, not just above - the lyrics await is a real gap where the person's own action could land.
                     if !self.took_over() {
-                        let playing = PlaylistContext { root: target_root.clone(), playlist: playlist.clone(), tracks: tracks_by_id.values().cloned().collect() };
+                        let playing =
+                            PlaylistContext { root: target_root.clone(), playlist: playlist.clone(), tracks: tracks_by_id.values().cloned().collect() };
                         // Before the player loads it: the player resolves tracks through the playing context, possibly synchronously from
                         // its first decode.
                         let ctx = playing.clone();
@@ -404,7 +411,11 @@ where
                         // to paused transition as it completes, like any other track load.
                         let load = {
                             let this = self.clone();
-                            let (ids, start, options) = (playlist.track_file_ids.clone(), track_id.clone(), PlaylistOptions { playlist_id: Some(playlist.id.clone()), shuffle_order: stored.shuffle_order.clone() });
+                            let (ids, start, options) = (
+                                playlist.track_file_ids.clone(),
+                                track_id.clone(),
+                                PlaylistOptions { playlist_id: Some(playlist.id.clone()), shuffle_order: stored.shuffle_order.clone() },
+                            );
                             let (cancelled, position) = (is_cancelled.clone(), stored.position_seconds);
                             async move {
                                 this.cfg().player.load_playlist(ids, Some(&start), options).await;
@@ -442,7 +453,12 @@ where
         Ok(())
     }
 
-    async fn find_root_with_playlist(&self, roots: &[GrantedRoot], playlist_id: &str, is_cancelled: &Rc<dyn Fn() -> bool>) -> Result<Option<GrantedRoot>, String> {
+    async fn find_root_with_playlist(
+        &self,
+        roots: &[GrantedRoot],
+        playlist_id: &str,
+        is_cancelled: &Rc<dyn Fn() -> bool>,
+    ) -> Result<Option<GrantedRoot>, String> {
         for root in roots {
             let playlists = self.cfg().library_store.list_playlists(&root.id).await.map_err(message)?;
             if is_cancelled() {
@@ -455,7 +471,11 @@ where
         Ok(None)
     }
 
-    async fn load_root_tolerating_pending(&self, root: &GrantedRoot, options: LoadRootLibraryOptions) -> Result<(Vec<PlaylistRecord>, HashMap<String, TrackRecord>), String> {
+    async fn load_root_tolerating_pending(
+        &self,
+        root: &GrantedRoot,
+        options: LoadRootLibraryOptions,
+    ) -> Result<(Vec<PlaylistRecord>, HashMap<String, TrackRecord>), String> {
         match load_root_library(&*self.cfg().background_file_access, &*self.cfg().library_store, root.clone(), options).await {
             Ok(loaded) => Ok((loaded.playlists, loaded.tracks_by_id)),
             Err(LibraryError::FileAccess(FileAccessError::PermissionPending { .. })) => Ok((Vec::new(), HashMap::new())),
@@ -492,7 +512,11 @@ where
         };
         let Some(opened_root) = opened_root else { return Ok(None) };
         let (playlists, tracks) = self.load_root_tolerating_pending(&opened_root, load_options).await?;
-        Ok(playlists.into_iter().find(|p| p.id == opened_id).map(|playlist| PlaylistContext { root: opened_root, playlist, tracks: tracks.into_values().collect() }))
+        Ok(playlists.into_iter().find(|p| p.id == opened_id).map(|playlist| PlaylistContext {
+            root: opened_root,
+            playlist,
+            tracks: tracks.into_values().collect(),
+        }))
     }
 
     // ---------------------------------------------------------------- refreshing the library
@@ -550,7 +574,8 @@ where
         });
 
         let player = cfg.player.clone();
-        let priority: Rc<dyn Fn() -> Vec<String>> = Rc::new(move || [player.get_state().current_file_id, player.get_next_file_id()].into_iter().flatten().collect());
+        let priority: Rc<dyn Fn() -> Vec<String>> =
+            Rc::new(move || [player.get_state().current_file_id, player.get_next_file_id()].into_iter().flatten().collect());
         // A missing-track placeholder has no real file to match against - excluded rather than let the scan fail on it.
         let real_tracks: Vec<TrackRecord> = with_library.iter().flat_map(|r| r.tracks_by_id.values().filter(|t| !t.missing).cloned()).collect();
 
@@ -561,7 +586,13 @@ where
             // Optimistic starting display: last launch's exact final count, so a library that hasn't changed since (the common case)
             // never visibly moves; the pass only ticks it down on an anomaly, then snaps to the true count and persists it as next
             // launch's baseline.
-            let last_known: Option<u32> = cfg.library_store.get_setting(LYRICS_MATCHED_COUNT_SETTING_KEY).await.map_err(message)?.and_then(|v| v.trim().parse::<f64>().ok()).map(|v| v as u32);
+            let last_known: Option<u32> = cfg
+                .library_store
+                .get_setting(LYRICS_MATCHED_COUNT_SETTING_KEY)
+                .await
+                .map_err(message)?
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .map(|v| v as u32);
             cfg.store.dispatch(move |s| s.library.matched_lyrics_count_set(last_known));
             let (progress_store, anomaly_store, settled_store) = (cfg.store.clone(), cfg.store.clone(), cfg.store.clone());
             let (persist_store, runtime) = (cfg.library_store.clone(), cfg.runtime.clone());

@@ -7,11 +7,7 @@ use crate::app_view::{BeatseamAppView, UiHost, click_action, icon_button};
 use crate::theme::Palette;
 use crate::widgets::*;
 
-pub(crate) fn render_mini_player<H: UiHost + 'static>(
-    model: &AppViewModel,
-    palette: &Palette,
-    weak: &WeakEntity<BeatseamAppView<H>>,
-) -> AnyElement {
+pub(crate) fn render_mini_player<H: UiHost + 'static>(model: &AppViewModel, palette: &Palette, weak: &WeakEntity<BeatseamAppView<H>>) -> AnyElement {
     let mini = &model.mini_player;
     let disabled = mini.disabled;
     div()
@@ -23,11 +19,7 @@ pub(crate) fn render_mini_player<H: UiHost + 'static>(
         .border_color(palette.border)
         .bg(palette.bg)
         .child(
-            div()
-                .w_full()
-                .h(px(2.0))
-                .bg(palette.text_alpha(0.25))
-                .child(div().h(px(2.0)).w(gpui::relative(mini.progress.clamp(0.0, 1.0))).bg(palette.accent)),
+            div().w_full().h(px(2.0)).bg(palette.text_alpha(0.25)).child(div().h(px(2.0)).w(gpui::relative(mini.progress.clamp(0.0, 1.0))).bg(palette.accent)),
         )
         .child(
             div()
@@ -70,14 +62,7 @@ pub(crate) fn render_mini_player<H: UiHost + 'static>(
                                         .child(mini.title.clone()),
                                 )
                                 .when_some(mini.artist.clone(), |d, artist| {
-                                    d.child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .line_height(px(16.0))
-                                            .text_color(palette.subtle)
-                                            .truncate()
-                                            .child(artist),
-                                    )
+                                    d.child(div().text_size(px(12.0)).line_height(px(16.0)).text_color(palette.subtle).truncate().child(artist))
                                 }),
                         ),
                 )

@@ -150,7 +150,17 @@ impl Fixture {
     }
 
     fn metadata_with_hash(&self, file_id: &str, hash: &str) {
-        let metadata = TrackMetadata { file_id: file_id.into(), title: None, artists: vec![], album: None, duration_seconds: None, size_bytes: 1, last_modified_ms: 1.0, parser_version: 1, content_hash: Some(hash.into()) };
+        let metadata = TrackMetadata {
+            file_id: file_id.into(),
+            title: None,
+            artists: vec![],
+            album: None,
+            duration_seconds: None,
+            size_bytes: 1,
+            last_modified_ms: 1.0,
+            parser_version: 1,
+            content_hash: Some(hash.into()),
+        };
         self.run({
             let store = self.store.clone();
             async move { store.put_metadata(metadata).await.unwrap() }
@@ -288,21 +298,36 @@ fn the_budget_evicts_the_least_recently_played_unpinned_copies_but_never_pinned_
     f.settle();
     // Play "old" so "mid" becomes the least recently used.
     f.runtime.clock.set(4_000);
-    assert!(f.run({ let l = f.library.clone(); async move { l.read("old").await.unwrap() } }).is_some());
+    assert!(
+        f.run({
+            let l = f.library.clone();
+            async move { l.read("old").await.unwrap() }
+        })
+        .is_some()
+    );
 
-    f.run({ let l = f.library.clone(); async move { l.set_budget_bytes(250).await.unwrap() } });
+    f.run({
+        let l = f.library.clone();
+        async move { l.set_budget_bytes(250).await.unwrap() }
+    });
     assert!(!f.library.is_available("mid"), "least recently played goes first");
     assert!(!f.library.is_available("new"), "still over budget: the next least recently used");
     assert!(f.library.is_available("old") && f.library.is_available("pinned"));
     assert_eq!(f.library.get_state().budget_bytes, 250);
-    let stored = f.run({ let s = f.store.clone(); async move { s.get_setting("offline.budgetBytes").await.unwrap() } });
+    let stored = f.run({
+        let s = f.store.clone();
+        async move { s.get_setting("offline.budgetBytes").await.unwrap() }
+    });
     assert_eq!(stored.as_deref(), Some("250"));
 }
 
 #[test]
 fn a_fresh_download_is_protected_from_its_own_eviction() {
     let f = fixture();
-    f.run({ let l = f.library.clone(); async move { l.set_budget_bytes(50).await.unwrap() } });
+    f.run({
+        let l = f.library.clone();
+        async move { l.set_budget_bytes(50).await.unwrap() }
+    });
     f.library.request(&Fixture::ids(&["a"]), false);
     f.settle();
     assert!(f.library.is_available("a"), "100 bytes is over a 50-byte budget, but it was just fetched");
@@ -314,28 +339,55 @@ fn a_fresh_download_is_protected_from_its_own_eviction() {
 #[test]
 fn cache_on_play_keeps_the_track_unpinned_and_concurrent_callers_share_one_transfer() {
     let f = fixture();
-    assert!(!f.run({ let l = f.library.clone(); async move { l.fetch_for_playback("a").await } }), "off by default");
-    f.run({ let l = f.library.clone(); async move { l.set_cache_on_play(true).await.unwrap() } });
+    assert!(
+        !f.run({
+            let l = f.library.clone();
+            async move { l.fetch_for_playback("a").await }
+        }),
+        "off by default"
+    );
+    f.run({
+        let l = f.library.clone();
+        async move { l.set_cache_on_play(true).await.unwrap() }
+    });
     assert!(f.library.get_state().cache_on_play);
 
     *f.backend.0.hold.borrow_mut() = Some(Gate::new());
-    let first = f.pool.spawn({ let l = f.library.clone(); async move { l.fetch_for_playback("a").await } });
-    let second = f.pool.spawn({ let l = f.library.clone(); async move { l.fetch_for_playback("a").await } });
+    let first = f.pool.spawn({
+        let l = f.library.clone();
+        async move { l.fetch_for_playback("a").await }
+    });
+    let second = f.pool.spawn({
+        let l = f.library.clone();
+        async move { l.fetch_for_playback("a").await }
+    });
     f.settle();
     assert_eq!(f.backend.0.started.borrow().len(), 1, "one transfer for both readers");
     f.backend.0.hold.borrow().clone().unwrap().open();
     f.settle();
     assert_eq!((first.take(), second.take()), (Some(true), Some(true)));
     assert!(f.library.is_available("a") && !f.library.is_pinned("a"));
-    assert!(f.run({ let l = f.library.clone(); async move { l.fetch_for_playback("a").await } }), "already stored");
+    assert!(
+        f.run({
+            let l = f.library.clone();
+            async move { l.fetch_for_playback("a").await }
+        }),
+        "already stored"
+    );
 }
 
 #[test]
 fn a_failed_play_fetch_leaves_no_trace() {
     let f = fixture();
-    f.run({ let l = f.library.clone(); async move { l.set_cache_on_play(true).await.unwrap() } });
+    f.run({
+        let l = f.library.clone();
+        async move { l.set_cache_on_play(true).await.unwrap() }
+    });
     f.backend.0.plan.borrow_mut().insert("a".into(), VecDeque::from([Err(DownloadError::Network)]));
-    assert!(!f.run({ let l = f.library.clone(); async move { l.fetch_for_playback("a").await } }));
+    assert!(!f.run({
+        let l = f.library.clone();
+        async move { l.fetch_for_playback("a").await }
+    }));
     let state = f.library.get_state();
     assert_eq!((state.paused, state.failures.len(), state.active_count, state.queued_count), (false, 0, 0, 0));
 }
@@ -343,11 +395,17 @@ fn a_failed_play_fetch_leaves_no_trace() {
 #[test]
 fn a_play_fetch_leaves_a_track_that_is_already_being_downloaded_alone() {
     let f = fixture();
-    f.run({ let l = f.library.clone(); async move { l.set_cache_on_play(true).await.unwrap() } });
+    f.run({
+        let l = f.library.clone();
+        async move { l.set_cache_on_play(true).await.unwrap() }
+    });
     *f.backend.0.hold.borrow_mut() = Some(Gate::new());
     f.library.request(&Fixture::ids(&["a"]), true);
     f.settle();
-    assert!(!f.run({ let l = f.library.clone(); async move { l.fetch_for_playback("a").await } }));
+    assert!(!f.run({
+        let l = f.library.clone();
+        async move { l.fetch_for_playback("a").await }
+    }));
     assert_eq!(f.backend.0.started.borrow().len(), 1);
 }
 
@@ -360,8 +418,20 @@ fn a_copy_the_server_has_since_replaced_is_dropped_and_fetched_again_when_it_was
     // The server's hash for both changes.
     f.metadata_with_hash("keep", &sha('c'));
     f.metadata_with_hash("cache", &sha('c'));
-    assert_eq!(f.run({ let l = f.library.clone(); async move { l.read("keep").await.unwrap() } }), None);
-    assert_eq!(f.run({ let l = f.library.clone(); async move { l.read("cache").await.unwrap() } }), None);
+    assert_eq!(
+        f.run({
+            let l = f.library.clone();
+            async move { l.read("keep").await.unwrap() }
+        }),
+        None
+    );
+    assert_eq!(
+        f.run({
+            let l = f.library.clone();
+            async move { l.read("cache").await.unwrap() }
+        }),
+        None
+    );
     // Both were forgotten; only the pinned one is requested again (and it fails verification the same way, which is fine).
     let started = f.backend.0.started.borrow().clone();
     assert_eq!(started.iter().filter(|id| *id == "keep").count(), 2);
@@ -374,10 +444,28 @@ fn reading_returns_the_bytes_and_a_file_that_vanished_from_disk_drops_out_of_the
     let f = fixture();
     f.library.request(&Fixture::ids(&["a"]), true);
     f.settle();
-    assert_eq!(f.run({ let l = f.library.clone(); async move { l.read("a").await.unwrap() } }), Some(b"audio".to_vec()));
-    assert_eq!(f.run({ let l = f.library.clone(); async move { l.read("never").await.unwrap() } }), None);
+    assert_eq!(
+        f.run({
+            let l = f.library.clone();
+            async move { l.read("a").await.unwrap() }
+        }),
+        Some(b"audio".to_vec())
+    );
+    assert_eq!(
+        f.run({
+            let l = f.library.clone();
+            async move { l.read("never").await.unwrap() }
+        }),
+        None
+    );
     f.backend.0.files.borrow_mut().clear();
-    assert_eq!(f.run({ let l = f.library.clone(); async move { l.read("a").await.unwrap() } }), None);
+    assert_eq!(
+        f.run({
+            let l = f.library.clone();
+            async move { l.read("a").await.unwrap() }
+        }),
+        None
+    );
     assert!(!f.library.is_available("a"));
 }
 
@@ -408,7 +496,10 @@ fn cancelling_aborts_a_transfer_in_flight_and_removing_frees_the_space() {
     assert!(!f.library.is_available("a") && f.library.get_state().failures.is_empty(), "an aborted transfer is neither stored nor a failure");
     assert!(f.library.is_available("b"));
 
-    f.run({ let l = f.library.clone(); async move { l.remove(&Fixture::ids(&["b"])).await } });
+    f.run({
+        let l = f.library.clone();
+        async move { l.remove(&Fixture::ids(&["b"])).await }
+    });
     assert!(!f.library.is_available("b") && f.backend.0.files.borrow().is_empty());
     assert_eq!(f.library.get_state().removing, None);
 }
@@ -422,7 +513,10 @@ fn clear_forgets_everything_and_cancel_all_stops_pending_retries() {
     assert_eq!(f.library.get_state().downloaded_count, 2);
     assert_eq!(f.runtime.sleeps.borrow().len(), 1, "a retry is waiting");
 
-    f.run({ let l = f.library.clone(); async move { l.clear().await } });
+    f.run({
+        let l = f.library.clone();
+        async move { l.clear().await }
+    });
     assert_eq!(f.library.get_state().downloaded_count, 0);
     f.fire_next_timer();
     assert_eq!(f.library.get_state().queued_count, 0, "the retry timer found itself cancelled");
@@ -460,5 +554,8 @@ fn subscribers_hear_changes_until_they_unsubscribe() {
 fn index_encoding_round_trips_and_drops_incomplete_entries() {
     let records = vec![OfflineRecord { file_id: "é\"x".into(), size_bytes: 5, sha256: sha('f'), downloaded_at_ms: 7, last_used_at_ms: 9, pinned: false }];
     assert_eq!(decode_offline_index(&encode_offline_index(&records)), records);
-    assert_eq!(decode_offline_index(r#"[{"fileId":"x"},{"fileId":"y","sizeBytes":1,"sha256":"s","downloadedAtMs":1,"lastUsedAtMs":1,"pinned":true}]"#).len(), 1);
+    assert_eq!(
+        decode_offline_index(r#"[{"fileId":"x"},{"fileId":"y","sizeBytes":1,"sha256":"s","downloadedAtMs":1,"lastUsedAtMs":1,"pinned":true}]"#).len(),
+        1
+    );
 }

@@ -119,7 +119,8 @@ pub fn build_library(state: &beatseam_app::AppState, extras: &AppExtras) -> Libr
             let scanning = extras.scanning_root_ids.contains(&root.id);
             let mut playlists = Vec::new();
             for playlist in &data.playlists {
-                let is_now_playing = playing_playlist_id.as_deref() == Some(playlist.id.as_str()) && !shuffled && playing_root.as_deref() == Some(root.id.as_str());
+                let is_now_playing =
+                    playing_playlist_id.as_deref() == Some(playlist.id.as_str()) && !shuffled && playing_root.as_deref() == Some(root.id.as_str());
                 playlists.push(PlaylistRowModel {
                     playlist_id: playlist.id.clone(),
                     root_id: root.id.clone(),
@@ -154,9 +155,11 @@ pub fn build_library(state: &beatseam_app::AppState, extras: &AppExtras) -> Libr
                 display_name: root.display_name.clone(),
                 removable: root.removable,
                 scanning,
-                rescan: Control::new(if scanning { "Scanning." } else { "Rescan" }, Some(Icon::Refresh), Action::RescanRoot { root_id: root.id.clone() }).enabled(!scanning),
+                rescan: Control::new(if scanning { "Scanning." } else { "Rescan" }, Some(Icon::Refresh), Action::RescanRoot { root_id: root.id.clone() })
+                    .enabled(!scanning),
                 create_playlist: Some(Control::new("New Playlist", Some(Icon::PlaylistPlus), Action::StartCreatePlaylist { root_id: root.id.clone() })),
-                remove_root: (root.removable && !server_root_active).then(|| Control::new("Remove", Some(Icon::Delete), Action::RemoveRoot { root_id: root.id.clone() })),
+                remove_root: (root.removable && !server_root_active)
+                    .then(|| Control::new("Remove", Some(Icon::Delete), Action::RemoveRoot { root_id: root.id.clone() })),
                 playlists,
                 no_playlists_message: data.playlists.is_empty().then_some("No playlists found yet."),
                 automatic,
@@ -174,7 +177,11 @@ pub fn build_library(state: &beatseam_app::AppState, extras: &AppExtras) -> Libr
                 root_id: scope.root_id.clone(),
                 relative_path: scope.relative_path.clone(),
                 label,
-                remove: Control::new("Remove", Some(Icon::Close), Action::RemoveLyricsScope { root_id: scope.root_id.clone(), relative_path: scope.relative_path.clone() }),
+                remove: Control::new(
+                    "Remove",
+                    Some(Icon::Close),
+                    Action::RemoveLyricsScope { root_id: scope.root_id.clone(), relative_path: scope.relative_path.clone() },
+                ),
             }
         })
         .collect();
@@ -229,7 +236,13 @@ mod tests {
     }
 
     fn playlist(id: &str, root: &str, name: &str, ids: &[&str]) -> PlaylistRecord {
-        PlaylistRecord { id: id.into(), root_id: root.into(), file_id: id.into(), name: name.into(), track_file_ids: ids.iter().map(|s| (*s).to_owned()).collect() }
+        PlaylistRecord {
+            id: id.into(),
+            root_id: root.into(),
+            file_id: id.into(),
+            name: name.into(),
+            track_file_ids: ids.iter().map(|s| (*s).to_owned()).collect(),
+        }
     }
 
     #[test]
@@ -269,8 +282,32 @@ mod tests {
         let extras = AppExtras {
             now_ms: 100_000.0,
             remote_playback: vec![
-                RemotePlayback { device_id: "d1".into(), device_name: "Pixel 8".into(), updated_at_ms: 80_000.0, playlist_id: "p".into(), root_id: None, current_track_file_id: "remote".into(), position_seconds: 83.9, loop_mode: Default::default(), shuffle_enabled: false, shuffle_order: None, playing: true },
-                RemotePlayback { device_id: "d2".into(), device_name: "Local".into(), updated_at_ms: 90_000.0, playlist_id: "p".into(), root_id: None, current_track_file_id: "local".into(), position_seconds: 1.0, loop_mode: Default::default(), shuffle_enabled: false, shuffle_order: None, playing: false },
+                RemotePlayback {
+                    device_id: "d1".into(),
+                    device_name: "Pixel 8".into(),
+                    updated_at_ms: 80_000.0,
+                    playlist_id: "p".into(),
+                    root_id: None,
+                    current_track_file_id: "remote".into(),
+                    position_seconds: 83.9,
+                    loop_mode: Default::default(),
+                    shuffle_enabled: false,
+                    shuffle_order: None,
+                    playing: true,
+                },
+                RemotePlayback {
+                    device_id: "d2".into(),
+                    device_name: "Local".into(),
+                    updated_at_ms: 90_000.0,
+                    playlist_id: "p".into(),
+                    root_id: None,
+                    current_track_file_id: "local".into(),
+                    position_seconds: 1.0,
+                    loop_mode: Default::default(),
+                    shuffle_enabled: false,
+                    shuffle_order: None,
+                    playing: false,
+                },
             ],
             ..Default::default()
         };

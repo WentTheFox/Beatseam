@@ -65,11 +65,7 @@ impl Mixer {
             let n = self.pos;
             let (ga, gb) = gains(n, self.plan);
             let a = self.a.get(n).copied().unwrap_or([0.0; 2]);
-            let b = if n >= self.plan.fade_start {
-                self.b.get(n - self.plan.fade_start).copied().unwrap_or([0.0; 2])
-            } else {
-                [0.0; 2]
-            };
+            let b = if n >= self.plan.fade_start { self.b.get(n - self.plan.fade_start).copied().unwrap_or([0.0; 2]) } else { [0.0; 2] };
             let l = (a[0] * ga + b[0] * gb) * self.master;
             let r = (a[1] * ga + b[1] * gb) * self.master;
             match channels {

@@ -16,10 +16,7 @@ async fn api_responses_advertise_supported_versions_and_security_headers(app: Ap
 
 #[laravel::test]
 async fn unsupported_api_versions_are_refused_with_426(app: Application) {
-    let newer = app
-        .get("/api/v1/health")
-        .header("x-beatseam-api", "99")
-        .await;
+    let newer = app.get("/api/v1/health").header("x-beatseam-api", "99").await;
     newer
         .assert_status(426)
         .assert_json(json!({
@@ -29,26 +26,15 @@ async fn unsupported_api_versions_are_refused_with_426(app: Application) {
         .assert_json_path_where("message", |message: String| message.contains("Update the server"))
         .assert_header_present("x-beatseam-api-versions");
 
-    let older = app
-        .get("/api/v1/health")
-        .header("x-beatseam-api", "0")
-        .await;
-    older
-        .assert_status(426)
-        .assert_json_path_where("message", |message: String| message.contains("newer version of the app"));
+    let older = app.get("/api/v1/health").header("x-beatseam-api", "0").await;
+    older.assert_status(426).assert_json_path_where("message", |message: String| message.contains("newer version of the app"));
 
-    app.get("/api/v1/health")
-        .header("x-beatseam-api", "banana")
-        .await
-        .assert_status(426);
+    app.get("/api/v1/health").header("x-beatseam-api", "banana").await.assert_status(426);
 }
 
 #[laravel::test]
 async fn requests_with_nul_characters_are_refused_with_400(app: Application) {
-    app.get("/api/v1/tracks?q=%00")
-        .await
-        .assert_status(400)
-        .assert_json(json!({ "statusCode": 400, "message": "Null characters are not allowed" }));
+    app.get("/api/v1/tracks?q=%00").await.assert_status(400).assert_json(json!({ "statusCode": 400, "message": "Null characters are not allowed" }));
 
     app.post("/api/v1/mutations")
         .header("content-type", "application/json")

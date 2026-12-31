@@ -113,7 +113,11 @@ impl<S: LibraryStore + 'static, A: MutationSender + 'static> UserPlaylistDeps<'_
         if additions.is_empty() {
             return Ok(playlist);
         }
-        let track_file_ids = if at_start { [additions.clone(), playlist.track_file_ids.clone()].concat() } else { [playlist.track_file_ids.clone(), additions.clone()].concat() };
+        let track_file_ids = if at_start {
+            [additions.clone(), playlist.track_file_ids.clone()].concat()
+        } else {
+            [playlist.track_file_ids.clone(), additions.clone()].concat()
+        };
         let updated = PlaylistRecord { track_file_ids: track_file_ids.clone(), ..playlist };
         self.store.upsert_playlist(updated.clone()).await?;
         // Adding at the end is a set-like operation that merges with another device's edits; the start has no such
@@ -129,7 +133,8 @@ impl<S: LibraryStore + 'static, A: MutationSender + 'static> UserPlaylistDeps<'_
     pub async fn remove_tracks(&self, id: &str, file_ids: &[String]) -> Result<PlaylistRecord, UserPlaylistError> {
         let playlist = find(self.store, id).await?;
         let removing: HashSet<&str> = file_ids.iter().map(String::as_str).collect();
-        let updated = PlaylistRecord { track_file_ids: playlist.track_file_ids.iter().filter(|f| !removing.contains(f.as_str())).cloned().collect(), ..playlist };
+        let updated =
+            PlaylistRecord { track_file_ids: playlist.track_file_ids.iter().filter(|f| !removing.contains(f.as_str())).cloned().collect(), ..playlist };
         self.store.upsert_playlist(updated.clone()).await?;
         self.enqueue(MutationDto::PlaylistRemoveTracks { op_id: String::new(), id: server_id_of(id), track_ids: keys_of(file_ids) }).await;
         Ok(updated)
@@ -191,7 +196,8 @@ mod tests {
 
     fn fixture() -> Fixture {
         let store = Arc::new(MemoryLibraryStore::new());
-        let queue = block_on(MutationQueue::open(store.clone(), || None, || "op".into(), Box::new(|_f: std::pin::Pin<Box<dyn Future<Output = ()>>>| {}))).unwrap();
+        let queue =
+            block_on(MutationQueue::open(store.clone(), || None, || "op".into(), Box::new(|_f: std::pin::Pin<Box<dyn Future<Output = ()>>>| {}))).unwrap();
         Fixture { store, queue, counter: Default::default() }
     }
 
@@ -230,7 +236,9 @@ mod tests {
         let record = f.create("  Road trip  ", &["Music/a.mp3", "Music/b.mp3"]);
         assert_eq!((record.id.as_str(), record.file_id.as_str(), record.root_id.as_str(), record.name.as_str()), ("user:id1", "user:id1", "root", "Road trip"));
         assert_eq!(f.tracks_of("user:id1"), ["Music/a.mp3", "Music/b.mp3"]);
-        assert!(matches!(&f.queued()[..], [MutationDto::PlaylistCreate { id, name, track_ids, .. }] if id == "id1" && name == "Road trip" && *track_ids == keys_of(&ids(&["Music/a.mp3", "Music/b.mp3"]))));
+        assert!(
+            matches!(&f.queued()[..], [MutationDto::PlaylistCreate { id, name, track_ids, .. }] if id == "id1" && name == "Road trip" && *track_ids == keys_of(&ids(&["Music/a.mp3", "Music/b.mp3"])))
+        );
     }
 
     #[test]
@@ -290,7 +298,11 @@ mod tests {
     #[test]
     fn editing_a_playlist_that_is_gone_is_refused_and_a_blank_rename_too() {
         let f = fixture();
-        for result in [block_on(f.deps_now().remove_tracks("user:nope", &[])), block_on(f.deps_now().set_tracks("user:nope", &[])), block_on(f.deps_now().rename("user:nope", "x"))] {
+        for result in [
+            block_on(f.deps_now().remove_tracks("user:nope", &[])),
+            block_on(f.deps_now().set_tracks("user:nope", &[])),
+            block_on(f.deps_now().rename("user:nope", "x")),
+        ] {
             assert_eq!(result.unwrap_err().to_string(), "That playlist no longer exists");
         }
         f.create("P", &[]);

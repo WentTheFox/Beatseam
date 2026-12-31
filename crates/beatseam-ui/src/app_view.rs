@@ -16,7 +16,6 @@ use crate::text_input::TextInput;
 use crate::theme::Palette;
 use crate::widgets::*;
 
-
 pub use beatseam_viewmodel::UiHost;
 
 pub struct BeatseamAppView<H: UiHost + 'static> {
@@ -202,12 +201,8 @@ impl<H: UiHost + 'static> BeatseamAppView<H> {
     }
 
     fn prompt_lyrics_file(&mut self, cx: &mut Context<Self>) {
-        let receiver = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("Choose a lyrics file".into()),
-        });
+        let receiver =
+            cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose a lyrics file".into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = receiver.await
                 && let Some(path) = paths.into_iter().next()
@@ -422,9 +417,7 @@ pub(crate) fn click_action<H: UiHost + 'static>(
     }
 }
 
-pub(crate) fn click_bell<H: UiHost + 'static>(
-    weak: &WeakEntity<BeatseamAppView<H>>,
-) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+pub(crate) fn click_bell<H: UiHost + 'static>(weak: &WeakEntity<BeatseamAppView<H>>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
     let weak = weak.clone();
     move |_, _window, cx| {
         let _ = weak.update(cx, |view, cx| view.toggle_notifications(cx));
@@ -545,12 +538,8 @@ impl<H: UiHost + 'static> Render for BeatseamAppView<H> {
                 .font_family(beatseam_viewmodel::tokens::font_family::SANS)
                 .text_size(px(beatseam_viewmodel::tokens::font::BODY))
                 .line_height(px(beatseam_viewmodel::tokens::line_height::BODY))
-                .when(model.screen == ScreenModel::Restoring, |d| {
-                    d.child(render_restoring(&model, &palette))
-                })
-                .when(model.screen == ScreenModel::Onboarding, |d| {
-                    d.child(render_onboarding(&model, &palette, &weak, &self.server_address_input))
-                })
+                .when(model.screen == ScreenModel::Restoring, |d| d.child(render_restoring(&model, &palette)))
+                .when(model.screen == ScreenModel::Onboarding, |d| d.child(render_onboarding(&model, &palette, &weak, &self.server_address_input)))
                 .into_any_element();
         }
 
@@ -614,9 +603,7 @@ impl<H: UiHost + 'static> Render for BeatseamAppView<H> {
                 }
             }
         };
-        main_children.push(
-            div().flex_1().min_h(px(0.0)).w_full().flex().flex_row().children(panes).into_any_element(),
-        );
+        main_children.push(div().flex_1().min_h(px(0.0)).w_full().flex().flex_row().children(panes).into_any_element());
         main_children.push(render_mini_player(&model, &palette, &weak));
         main = main.children(main_children);
         layers.push(main.into_any_element());
@@ -732,15 +719,9 @@ fn pane<H: UiHost + 'static>(
     volume_slider: &Entity<Slider>,
 ) -> gpui::AnyElement {
     match kind {
-        PaneKind::Library => div()
-            .flex_1()
-            .min_w(px(0.0))
-            .h_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .child(render_library_pane(model, palette, weak))
-            .into_any_element(),
+        PaneKind::Library => {
+            div().flex_1().min_w(px(0.0)).h_full().flex().flex_col().items_center().child(render_library_pane(model, palette, weak)).into_any_element()
+        }
         PaneKind::PlaylistPlaylist(playlist) => div()
             .flex_1()
             .min_w(px(0.0))
@@ -771,10 +752,7 @@ fn pane<H: UiHost + 'static>(
 }
 
 fn request_frame_if_animating(model: &AppViewModel, window: &mut Window) {
-    let playing = model
-        .now_playing
-        .as_ref()
-        .is_some_and(|n| n.art.current_turns_per_second > 0.0 || n.is_loading || n.art.crossfading);
+    let playing = model.now_playing.as_ref().is_some_and(|n| n.art.current_turns_per_second > 0.0 || n.is_loading || n.art.crossfading);
     if playing {
         window.request_animation_frame();
     }
