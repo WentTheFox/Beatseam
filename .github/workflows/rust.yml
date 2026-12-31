@@ -1,0 +1,120 @@
+# The Rust side of the repository (see docs/rust-gpui-rewrite-plan.md). The TypeScript checks stay in ci.yml.
+name: Rust
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Debug info is most of the size of a debug build, and nothing here is ever debugged.
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  # The Phase 0 spikes are throwaway programs, kept for reference.
+  SPIKES: >-
+    --exclude beatseam-spike-windows-gpui --exclude beatseam-spike-windows-audio --exclude beatseam-spike-parity-gpui
+    --exclude beatseam-spike-parity-web --exclude beatseam-spike-parity-compare
+
+jobs:
+  linux:
+    name: Format, lint and test (Linux)
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL_TEST: postgresql://beatseam:beatseam@localhost:5432/beatseam_test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --all --check
+
+      # What GPUI and cpal link against, and ffmpeg for the server's scanner.
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg libasound2-dev libfontconfig-dev libfreetype-dev \
+            libssl-dev libvulkan-dev libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libzstd-dev
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - run: cargo clippy --workspace $SPIKES --all-targets --locked -- -D warnings
+      - run: cargo clippy -p beatseam-web-ui -p platform-web --target wasm32-unknown-unknown --locked -- -D warnings
+
+      - name: Start PostgreSQL
+        run: |
+          sudo systemctl start postgresql.service
+          until pg_isready -h localhost -p 5432; do sleep 1; done
+          sudo -u postgres psql -c "CREATE ROLE beatseam SUPERUSER LOGIN PASSWORD 'beatseam'"
+          sudo -u postgres createdb -O beatseam beatseam_test
+
+      - run: cargo test --workspace $SPIKES --locked
+
+  windows:
+    name: Desktop app (Windows)
+    runs-on: windows-latest
+    env:
+      DESKTOP: -p beatseam-desktop -p beatseam-ui -p beatseam-host -p platform-desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup component add clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo clippy $DESKTOP --all-targets --locked -- -D warnings
+        shell: bash
+      - run: cargo test $DESKTOP --locked
+        shell: bash
+
+  conformance:
+    name: Server conformance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: 11.22.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo build -p beatseam-server --features test-hooks --locked
+
+      - name: Start PostgreSQL
+        run: |
+          sudo systemctl start postgresql.service
+          until pg_isready -h localhost -p 5432; do sleep 1; done
+          sudo -u postgres psql -c "CREATE ROLE beatseam SUPERUSER LOGIN PASSWORD 'beatseam'"
+
+      - run: pnpm --filter @beatseam/server test:conformance:rust
+
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - run: rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: command -v cargo-ndk || cargo install cargo-ndk --locked
+      # The version apps/android/app/build.gradle.kts asks for.
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006"'
+      - run: ./gradlew :app:assembleDebug
+        working-directory: apps/android

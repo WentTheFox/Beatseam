@@ -49,3 +49,6 @@ apps/server/src/generated/
 
 # Rust
 target/
+
+# Written by the Rust server when it runs from its crate folder (tests included)
+crates/beatseam-server/data/
