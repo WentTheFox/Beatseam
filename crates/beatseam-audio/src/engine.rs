@@ -136,9 +136,16 @@ impl<F: FileAccess> AudioEngine for MixerEngine<F> {
     }
 
     async fn open_file(&self, file: &FileRef) -> Result<Arc<DecodedAudio>, DecodeError> {
-        let Some(source) = self.files.open_media(file).await else { return self.decode_file(file).await };
         let extension = file.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
-        open_streaming(source, extension).await.map_err(DecodeError)
+        // A platform decoder handles what symphonia can't, but only given the whole file.
+        if self.decoder.is_some() && extension.as_deref() == Some("opus") {
+            return self.decode_file(file).await;
+        }
+        let Some(source) = self.files.open_media(file).await else { return self.decode_file(file).await };
+        match open_streaming(source, extension).await {
+            Err(_) if self.decoder.is_some() => self.decode_file(file).await,
+            outcome => outcome.map_err(DecodeError),
+        }
     }
 
     fn create_source(&self, audio: &Arc<DecodedAudio>, on_ended: Option<OnEnded>) -> MixerSource {
