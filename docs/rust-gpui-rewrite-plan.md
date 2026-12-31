@@ -526,15 +526,20 @@ real server. Useful for debugging forever after, and proof that core works witho
    `beatseam-audio`/`beatseam-core` workers), account pages, static web hosting. **(done: `crates/beatseam-server`
    implements every route with Laravel Rust routing, middleware, validation hooks, `db::query!`/transactions and
    `task::background`, and passes the full conformance suite via `apps/server/conformance/rustBackend.ts` against a
-   `--features test-hooks` build; the scan worker runs in-process over the shared job tables. Compatibility fixtures
-   for item 4 are still to add.)**
+   `--features test-hooks` build; the scan worker runs in-process over the shared job tables. Last.fm, which the
+   suite didn't cover and was missed at first, is ported too (`src/lastfm`, `conformance/lastfm.test.ts`).)**
 3. Before the switch, remove `fileAccess.server.ts`/`fileAccess.composite.ts` from the TS web app (the legacy
-   `/api/roots` + `/library` routes are not ported) and ship that, so no client calls them any more.
+   `/api/roots` + `/library` routes are not ported). **(done; the web app keeps the `local::` ids. It ships inside
+   the same image as the Rust server, and the TS server still serves the routes to pages loaded earlier.)**
 4. Compatibility tests specific to the switch: verify argon2 password hashes (not bcrypt), sealed secrets, device
-   tokens and passkeys created by the TS server, and switch a copy of a real database back and forth between the two
-   images.
-5. Ship as the Docker image once the whole conformance suite passes, running both the HTTP server and a framework
-   queue worker. Keep the TS image buildable for one release as the rollback path.
+   tokens and passkeys created by the TS server, and switch a database back and forth between the two servers.
+   **(done: `apps/server/conformance/switching.test.ts`, both directions, with a scanned library that must not change.
+   Still to do by hand: the same on a copy of a real database, which the test's small one can't stand in for.)**
+5. Ship as the Docker image once the whole conformance suite passes. Keep the TS image buildable for one release as
+   the rollback path. **(done on the branch: `Dockerfile` builds the Rust server with the React web app,
+   `Dockerfile.node` the TS one, and the `image` CI job builds and starts it. It migrates on start: the Prisma
+   migrations are applied and recorded as Prisma would, so a fresh database works and either server can follow the
+   other. One process, since the scan worker runs inside the server. Published once merged to `main`.)**
 
 Laravel Rust is a 0.x beta (first beta December 2026), so pin its version in `Cargo.toml` and upgrade deliberately.
 Where a framework gap shows up, work around it inside Laravel Rust's own extension points (custom handlers/middleware,

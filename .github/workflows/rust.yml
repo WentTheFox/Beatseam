@@ -84,6 +84,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The switching test starts the TypeScript server too.
+      - run: pnpm --filter @beatseam/server generate
 
       - name: Install ffmpeg
         run: |
@@ -100,6 +102,23 @@ jobs:
           sudo -u postgres psql -c "CREATE ROLE beatseam SUPERUSER LOGIN PASSWORD 'beatseam'"
 
       - run: pnpm --filter @beatseam/server test:conformance:rust
+
+  # docker-publish.yml only runs once something reaches main, so build and start the image here first.
+  image:
+    name: Server image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: docker compose up -d --build
+      - name: Check that it serves
+        run: |
+          get() { curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors "http://localhost:8080$1"; }
+          get /api/v1/auth/status
+          get / | grep -q '<div id="root">'
+          get /account > /dev/null
+          get /account-assets/webauthn.js | grep -q startRegistration
+      - if: failure()
+        run: docker compose logs
 
   android:
     name: Android app
