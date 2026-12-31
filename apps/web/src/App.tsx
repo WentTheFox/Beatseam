@@ -93,7 +93,7 @@ import type { DimensionValue } from 'react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { createAudioEngine } from './adapters/audioEngine';
 import { createCoverArtResizer } from './adapters/coverArtResizer';
-import { createCompositeFileAccess, isServerBackendAvailable, isServerRootId } from './adapters/fileAccess.composite';
+import { createLocalFileAccess } from './adapters/fileAccess.local';
 import { createLibraryStore } from './adapters/libraryStore';
 import { createOfflineBackend, supportsOfflineStorage } from './adapters/offlineBackend';
 import { MediaSessionBridge } from './MediaSessionBridge';
@@ -102,8 +102,8 @@ import { isRunningInstalled, promptInstall, usePwaInstallAvailable } from './ada
 const TRANSPORT_THROTTLE_MS = 300;
 
 // File System Access API is Chromium-only (no Firefox/Safari support as of
-// this writing) - the composite adapter's server roots (Docker self-host)
-// work regardless, but "Add Folder" itself needs this to pick local folders.
+// this writing) - a Beatseam server's library works regardless, but "Add
+// Folder" itself needs this to pick local folders.
 const SUPPORTS_DIRECTORY_PICKER = typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
 const SELF_HOSTING_DOCS_URL = 'https://github.com/WentTheFox/Beatseam/blob/main/apps/server/README.md';
 /** LibraryStore.getSetting/putSetting key for whether the user dismissed the "install this app" onboarding row - see the installOnboarding block below. */
@@ -112,10 +112,10 @@ const INSTALL_ONBOARDING_DISMISSED_SETTING_KEY = 'installOnboardingDismissed';
 // objects aren't meant for raw DOM elements, so this is a plain CSS object.
 const webLinkStyle: CSSProperties = { color: 'inherit', textDecoration: 'underline', fontWeight: 600 };
 
-const localFileAccess = createCompositeFileAccess();
+const localFileAccess = createLocalFileAccess();
 const localLibraryStore = createLibraryStore();
 // Served by a Beatseam server and signed in to it (the browser session): the library, and its audio,
-// come from the server; otherwise the local folders / legacy server roots exactly as before.
+// come from the server; otherwise from local folders.
 const serverMode = new ServerMode({ store: localLibraryStore, deviceName: () => 'Web browser', sameOrigin: true });
 // Downloaded tracks (browsers that can hold them) play with no connection; everything else streams.
 const offlineLibrary = supportsOfflineStorage() ? new OfflineLibrary({ backend: createOfflineBackend(), store: localLibraryStore, server: serverMode }) : undefined;
@@ -194,7 +194,7 @@ const store = createStore({
   appUpdateBridge: null,
   discordPresenceBridge: null,
   backgroundFileAccess,
-  alwaysRescanRoot: isServerRootId,
+  alwaysRescanRoot: () => false,
   serverMode,
   now: Date.now,
 });
@@ -303,18 +303,11 @@ function AppContent() {
   // actually relying on a browser-granted local folder (SUPPORTS_DIRECTORY_PICKER),
   // since only an installed PWA gets Chrome's persistent File System Access
   // permissions - a plain tab always eventually needs a fresh gesture-based
-  // re-grant no matter what. Deliberately skipped entirely for a self-hosted
-  // Docker deployment (isServerBackendAvailable) - server-granted roots need
-  // no browser permission at all, so installing wouldn't help with anything
-  // here and would just be a confusing, irrelevant prompt in that mode.
+  // re-grant no matter what. Skipped when the library comes from a server,
+  // which needs no browser permission at all.
   const [installOnboardingDismissed, setInstallOnboardingDismissed] = useState(true);
   const [showInstallOnboarding, setShowInstallOnboarding] = useState(false);
   const installPromptAvailable = usePwaInstallAvailable();
-  // Drives the directory-picker banner below: once true, the user is already
-  // on a Docker self-host, so there's nothing left to suggest they set up -
-  // just note that new folders need a bind mount, without the warning color.
-  const [serverBackendAvailable, setServerBackendAvailable] = useState(false);
-
   useEffect(() => {
     let cancelled = false;
     void libraryStore.getSetting(INSTALL_ONBOARDING_DISMISSED_SETTING_KEY).then((dismissed) => {
@@ -326,28 +319,11 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    if (SUPPORTS_DIRECTORY_PICKER) return;
-    let cancelled = false;
-    void isServerBackendAvailable().then((serverAvailable) => {
-      if (!cancelled) setServerBackendAvailable(serverAvailable);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
     if (!SUPPORTS_DIRECTORY_PICKER || installOnboardingDismissed || !installPromptAvailable || grantedRoots.length === 0 || isRunningInstalled()) {
       setShowInstallOnboarding(false);
       return;
     }
-    let cancelled = false;
-    void isServerBackendAvailable().then((serverAvailable) => {
-      if (!cancelled) setShowInstallOnboarding(!serverAvailable);
-    });
-    return () => {
-      cancelled = true;
-    };
+    setShowInstallOnboarding(true);
   }, [installOnboardingDismissed, installPromptAvailable, grantedRoots.length]);
 
   const dismissInstallOnboarding = useCallback(() => {
@@ -1094,7 +1070,7 @@ function AppContent() {
         }
         bannerContent={
           <>
-            {!fromServer && !SUPPORTS_DIRECTORY_PICKER && !serverBackendAvailable && (
+            {!fromServer && !SUPPORTS_DIRECTORY_PICKER && (
               <Text style={styles.warning}>
                 This browser can’t pick local folders. Use the self-hosted Docker server instead to browse a mounted music
                 library -{' '}
@@ -1104,16 +1080,7 @@ function AppContent() {
                 .
               </Text>
             )}
-            {!fromServer && !SUPPORTS_DIRECTORY_PICKER && serverBackendAvailable && (
-              <Text style={[styles.hint, { color: colors.text }]}>
-                To add a new folder here, bind-mount it into the Docker server instead of picking it from the browser -{' '}
-                <a href={SELF_HOSTING_DOCS_URL} target="_blank" rel="noopener noreferrer" style={webLinkStyle}>
-                  see the setup guide
-                </a>
-                .
-              </Text>
-            )}
-            {showInstallOnboarding && (
+            {!fromServer && showInstallOnboarding && (
               <View style={[styles.installOnboarding, { borderColor: colors.accent }]}>
                 <Text style={[styles.installOnboardingText, { color: colors.text }]}>
                   Install Beatseam as an app to keep folder access working across reloads - a browser tab has to ask again every

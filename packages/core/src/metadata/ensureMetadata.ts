@@ -177,7 +177,7 @@ async function ensureTrackMetadataUncached(
   // direct-bytes path hashes those bytes itself and slices its own prefix
   // for parseDurationSeconds (both free - the bytes are already in hand);
   // the streamUrl path asks the adapter for a hash instead (see
-  // FileAccess.getContentHash's doc - only fileAccess.server.ts
+  // FileAccess.getContentHash's doc - only apps/server's adapter
   // implements it, hashing its own local disk copy so the client never
   // has to download the file just for this) and fetches its own small
   // Range request for a duration prefix (fetchPrefix below) - still far

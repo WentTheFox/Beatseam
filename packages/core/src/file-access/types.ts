@@ -44,7 +44,7 @@ export interface GrantedRoot {
   /**
    * Defaults to true when absent. False for a root the user can't actually
    * remove - currently just the self-hosted server's operator-mounted roots
-   * (fileAccess.server.ts's revokeRoot() is a permanent no-op there: the
+   * (server mode's revokeRoot() is a permanent no-op there: the
    * volume mount is what grants it, so removing it from the UI would either
    * do nothing or, worse, look like it worked while the folder reappears on
    * the next refresh). Lets the UI hide/disable the remove control instead
@@ -57,7 +57,7 @@ export interface GrantedRoot {
  * The single, centralized point of contact for touching a user's files on
  * every platform (web, Android, Windows, and the self-hosted server) -
  * every concrete adapter (fileAccess.ts, fileAccess.android.ts,
- * fileAccess.windows.ts, fileAccess.server.ts) implements exactly this
+ * fileAccess.windows.ts, serverFileAccess.ts) implements exactly this
  * surface and nothing more.
  *
  * Read-only apart from one deliberate exception - writeFileText, added for
@@ -76,7 +76,7 @@ export interface GrantedRoot {
  * Android's current adapter needs no such lazy upgrade: MANAGE_EXTERNAL_STORAGE
  * is an all-or-nothing read+write grant for the whole of external storage,
  * so there's no separate write permission to request.
- * fileAccess.windows.ts and fileAccess.server.ts don't support writing yet -
+ * fileAccess.windows.ts and serverFileAccess.ts don't support writing -
  * see CLAUDE.md's housekeeping TODO - and throw a clear error rather than
  * silently no-op.
  */
@@ -118,15 +118,10 @@ export interface FileAccess {
    * When present, an absolute, same-origin HTTP(S) URL the file's bytes can
    * be fetched from with Range support - used by ensureTrackMetadata to
    * read only the small header/footer chunks tag parsing needs (via
-   * readTagsFromUrl) instead of a full readFileBytes download. Only
-   * fileAccess.server.ts implements this today (its files are already
-   * served over HTTP by apps/server); every other adapter reads local
-   * device storage with no HTTP URL to give, and omits this entirely -
-   * ensureTrackMetadata falls back to readFileBytes for those. Also
-   * declared optional per-call (not just per-adapter) since the composite
-   * web adapter (fileAccess.composite.ts) implements this once across both
-   * a server-backed and a local, no-URL backend - it returns undefined for
-   * any ref that resolves to the local one.
+   * readTagsFromUrl) instead of a full readFileBytes download. No current
+   * client adapter has such a URL to give (server mode syncs tags instead);
+   * ensureTrackMetadata falls back to readFileBytes. Optional per call, so a
+   * wrapping adapter can return undefined for a backend without one.
    */
   getStreamUrl?(ref: FileRef): string | undefined;
 
@@ -141,13 +136,9 @@ export interface FileAccess {
    * When present, a real content hash for `ref` computed WITHOUT the
    * caller having to download the file - see @beatseam/core's
    * TrackMetadata.contentHash and ensureTrackMetadata's forceRefresh doc,
-   * which is what this exists for. Only fileAccess.server.ts implements
-   * this for real (the server hashes its own local disk copy and returns
-   * just the digest - see apps/server/src/routes/library.ts's /hash
-   * route); every other adapter already has the file's full bytes on hand
-   * whenever it actually needs a hash (see ensureTrackMetadata's
-   * direct-readFileBytes branch) and has no use for this. Same optional-
-   * per-call shape as getStreamUrl, for the same composite-adapter reason.
+   * which is what this exists for. apps/server's own adapter implements it
+   * (it hashes its local copy); the client adapters read the bytes and hash
+   * those instead. Same optional-per-call shape as getStreamUrl.
    */
   getContentHash?(ref: FileRef): Promise<string | null>;
 
@@ -159,7 +150,7 @@ export interface FileAccess {
    * intermediate directories (every current call site writes into a
    * folder it just finished walking, so that's never needed in practice).
    * Throws on platforms/adapters that don't support writing yet
-   * (fileAccess.windows.ts, fileAccess.server.ts) - see this interface's
+   * (fileAccess.windows.ts, serverFileAccess.ts) - see this interface's
    * own doc comment.
    */
   writeFileText(rootId: string, relativePath: string, contents: string): Promise<void>;
