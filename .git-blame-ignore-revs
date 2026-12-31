@@ -1,0 +1,5 @@
+# Commits git blame should look past. Locally: git config blame.ignoreRevsFile .git-blame-ignore-revs
+# (GitHub reads this file by itself.)
+
+# Rust: format the workspace with rustfmt
+c2b026d9d1cd79dc5bce1dfb627a4533eccfaf87
