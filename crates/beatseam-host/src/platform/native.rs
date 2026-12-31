@@ -21,7 +21,7 @@ pub(crate) type LocalFiles = platform_desktop::SharedStdFileAccess;
 /// Signed in with a device token against whatever address was typed.
 pub(crate) const SAME_ORIGIN: bool = false;
 
-pub(crate) fn open_store(data_dir: &Path) -> Result<Store, String> {
+pub(crate) async fn open_store(data_dir: &Path) -> Result<Store, String> {
     std::fs::create_dir_all(data_dir).map_err(|e| format!("{}: {e}", data_dir.display()))?;
     SqliteLibraryStore::open(&data_dir.join("beatseam.db")).map_err(|e| e.to_string())
 }

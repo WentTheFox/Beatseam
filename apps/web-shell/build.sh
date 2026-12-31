@@ -10,4 +10,8 @@ CARGO_PROFILE_RELEASE_STRIP=debuginfo CARGO_PROFILE_RELEASE_PANIC=abort \
 rm -rf "$shell/dist"
 wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-name beatseam --out-dir "$shell/dist" \
   "${CARGO_TARGET_DIR:-$root/target}/wasm32-unknown-unknown/release/beatseam_web_ui.wasm"
-cp "$shell/index.html" "$shell/style.css" "$shell/dist/"
+cp "$shell/index.html" "$shell/style.css" "$shell/store-worker.js" "$shell/dist/"
+# The library database's SQLite (run `pnpm install` first).
+sqlite="$shell/node_modules/@sqlite.org/sqlite-wasm/dist"
+mkdir "$shell/dist/sqlite"
+cp "$sqlite/index.mjs" "$sqlite/sqlite3.wasm" "$sqlite/sqlite3-opfs-async-proxy.js" "$shell/dist/sqlite/"

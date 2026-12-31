@@ -1,9 +1,13 @@
-//! The library store of the web app. The library itself is held in memory and synced from the server on every load
-//! (SQLite in the browser is still to come); what has to outlive a reload - this device's id and settings - is also
-//! written to `localStorage`.
+//! The library store of the web app: SQLite-wasm in a worker (`js/store.js`, `apps/web-shell/store-worker.js`), saved in
+//! the origin's private file system. Only one tab can hold that database; any other keeps its library in memory, so what
+//! has to outlive a reload there - this device's id and settings - is also written to `localStorage`.
 
-use beatseam_core::library_store::{AnalysisResult, LibraryStore, LyricsScope, MemoryLibraryStore, PlaybackState, PlaylistRecord, StoreError, TrackRecord};
+use beatseam_core::library_store::{
+    AnalysisResult, LibraryStore, LyricsScope, PlaybackState, PlaylistRecord, SqlDriver, SqlValue, StoreError, TrackRecord, prepare_schema,
+};
 use beatseam_core::metadata::{CoverArtBytes, TrackMetadata};
+use js_sys::{Array, Uint8Array};
+use wasm_bindgen::prelude::*;
 
 const PREFIX: &str = "beatseam:";
 
@@ -16,12 +20,57 @@ fn local_storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok()?
 }
 
-#[derive(Default)]
-pub struct WebStore(MemoryLibraryStore);
+#[wasm_bindgen(module = "/js/store.js")]
+extern "C" {
+    type Database;
+
+    #[wasm_bindgen(js_name = openStore, catch)]
+    async fn open_database() -> Result<Database, JsValue>;
+
+    #[wasm_bindgen(method, catch)]
+    async fn run(this: &Database, sql: &str, params: Array) -> Result<JsValue, JsValue>;
+}
+
+struct Worker(Database);
+
+impl SqlDriver for Worker {
+    async fn run(&self, sql: &'static str, params: Vec<SqlValue>) -> Result<Vec<Vec<SqlValue>>, StoreError> {
+        let bound: Array = params.into_iter().map(to_js).collect();
+        let rows = self.0.run(sql, bound).await.map_err(|e| StoreError(crate::js_message(e)))?;
+        Ok(Array::from(&rows).iter().map(|row| Array::from(&row).iter().map(from_js).collect()).collect())
+    }
+}
+
+/// JavaScript's numbers are doubles, which hold every size and time the store keeps.
+fn to_js(value: SqlValue) -> JsValue {
+    match value {
+        SqlValue::Null => JsValue::NULL,
+        SqlValue::Integer(v) => JsValue::from_f64(v as f64),
+        SqlValue::Real(v) => JsValue::from_f64(v),
+        SqlValue::Text(v) => JsValue::from_str(&v),
+        SqlValue::Blob(v) => Uint8Array::from(v.as_slice()).into(),
+    }
+}
+
+fn from_js(value: JsValue) -> SqlValue {
+    if let Some(v) = value.as_f64() {
+        SqlValue::Real(v)
+    } else if let Some(v) = value.as_string() {
+        SqlValue::Text(v)
+    } else if value.is_instance_of::<Uint8Array>() {
+        SqlValue::Blob(Uint8Array::from(value).to_vec())
+    } else {
+        SqlValue::Null
+    }
+}
+
+pub struct WebStore(Worker);
 
 impl WebStore {
-    pub fn new() -> Self {
-        Self(MemoryLibraryStore::new())
+    pub async fn open() -> Result<Self, StoreError> {
+        let database = Worker(open_database().await.map_err(|e| StoreError(crate::js_message(e)))?);
+        prepare_schema(&database).await?;
+        Ok(Self(database))
     }
 }
 

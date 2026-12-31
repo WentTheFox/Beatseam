@@ -12,7 +12,7 @@ use beatseam_api::{
 };
 use beatseam_core::file_access::{FileAccessError, FileRef, GrantedRoot, LyricsAnswer, RootKind};
 use beatseam_core::http::HttpTransport;
-use beatseam_core::library_store::{LibraryStore, PlaybackState, StoreError};
+use beatseam_core::library_store::{LibraryStore, OpenedPlaylist, PlaybackState, StoreError};
 use beatseam_core::lyrics::{LyricLine, ParsedLyrics, Tags};
 use beatseam_core::offline::{OfflineRuntime, ServerStatusSummary};
 use beatseam_core::tasks::{AbortSignal, Gate};
@@ -47,6 +47,9 @@ struct StoredConfig {
     /// A native app's device token. `None` on the web, which relies on its session cookie.
     token: Option<String>,
     user_name: Option<String>,
+    /// The signed-in account, for the web app, which has to notice that someone else is now signed in. Names can be shared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    user_id: Option<String>,
     /// "ADMIN" or "USER". Absent for a sign-in saved before this was recorded; refreshed at the next check-in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     role: Option<String>,
@@ -527,6 +530,7 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
                 url,
                 token: Some(token.clone()),
                 user_name: Some(me.display_name.clone()),
+                user_id: None,
                 role: Some(role_name(me.role)),
                 token_in_secret_store: None,
             }))
@@ -556,19 +560,23 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
         if !me.enrolled {
             return Ok(false);
         }
-        let unchanged =
-            self.shared.inner.lock().unwrap().config.as_ref().is_some_and(|c| c.url.is_empty() && c.user_name.as_deref() == Some(me.display_name.as_str()));
-        if !unchanged {
+        let previous = self.shared.inner.lock().unwrap().config.clone();
+        let same_user = previous.as_ref().is_some_and(|c| c.url.is_empty() && c.user_id.as_deref() == Some(me.id.as_str()));
+        if !same_user {
             self.reset_local_copy().await?;
-            self.save_config(Some(StoredConfig {
-                url: String::new(),
-                token: None,
-                user_name: Some(me.display_name.clone()),
-                role: Some(role_name(me.role)),
-                token_in_secret_store: None,
-            }))
-            .await?;
+            if previous.is_some() {
+                self.forget_playback().await?;
+            }
         }
+        self.save_config(Some(StoredConfig {
+            url: String::new(),
+            token: None,
+            user_name: Some(me.display_name.clone()),
+            user_id: Some(me.id.clone()),
+            role: Some(role_name(me.role)),
+            token_in_secret_store: None,
+        }))
+        .await?;
         Ok(true)
     }
 
@@ -707,6 +715,25 @@ impl<S: LibraryStore + 'static, T: HttpTransport + Clone + 'static, R: OfflineRu
             s.error = None;
         });
         Ok(())
+    }
+
+    /// What was last playing, and where, is the last person's own.
+    async fn forget_playback(&self) -> Result<(), StoreError> {
+        let Some(state) = self.shared.store.get_playback_state().await? else { return Ok(()) };
+        self.shared
+            .store
+            .put_playback_state(PlaybackState {
+                playlist_id: None,
+                current_track_file_id: None,
+                root_id: None,
+                opened_playlist_id: OpenedPlaylist::Unset,
+                opened_root_id: None,
+                position_seconds: 0.0,
+                shuffle_order: None,
+                now_playing_open: false,
+                ..state
+            })
+            .await
     }
 
     /// Clears everything learned from a server, so a different server or user can't see the last one's library.

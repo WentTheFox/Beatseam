@@ -20,6 +20,7 @@ COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY patches ./patches
 COPY scripts ./scripts
 COPY apps/web/package.json apps/web/package.json
+COPY apps/web-shell/package.json apps/web-shell/package.json
 COPY apps/server/package.json apps/server/package.json
 COPY apps/mobile/package.json apps/mobile/package.json
 COPY packages/api/package.json packages/api/package.json

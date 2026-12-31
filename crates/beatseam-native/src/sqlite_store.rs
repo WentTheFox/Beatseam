@@ -1,49 +1,22 @@
-//! The library store on SQLite (desktop and Android).
+//! The library store on SQLite (desktop and Android): `rusqlite` running the statements in `beatseam_core::library_store`.
 
 use std::path::Path;
 use std::sync::Mutex;
 
-use beatseam_core::library_store::{
-    AnalysisResult, LibraryStore, LoopMode, LyricsScope, OpenedPlaylist, PlaybackState, PlaylistRecord, StoreError, TrackRecord,
-};
-use beatseam_core::metadata::{CoverArtBytes, TrackMetadata, encode_base64};
-use rusqlite::{Connection, OptionalExtension, params};
-use serde_json::{Value, json};
-
-/// The schema version this build writes (`PRAGMA user_version`). A database written by a newer build is refused rather than
-/// silently misread.
-const SCHEMA_VERSION: i64 = 1;
-
-const SCHEMA: &str = "
-CREATE TABLE tracks (
-    file_id TEXT PRIMARY KEY, root_id TEXT NOT NULL, relative_path TEXT NOT NULL,
-    size_bytes INTEGER NOT NULL, last_modified_ms REAL NOT NULL, missing INTEGER NOT NULL
-);
-CREATE INDEX tracks_by_root ON tracks (root_id);
-CREATE TABLE playlists (
-    id TEXT PRIMARY KEY, root_id TEXT NOT NULL, file_id TEXT NOT NULL, name TEXT NOT NULL, track_file_ids TEXT NOT NULL
-);
-CREATE INDEX playlists_by_root ON playlists (root_id);
-CREATE TABLE analysis (
-    file_id TEXT PRIMARY KEY, normalization_gain REAL NOT NULL, analyzed_at_ms REAL NOT NULL,
-    size_bytes INTEGER NOT NULL, last_modified_ms REAL NOT NULL, algorithm_version INTEGER NOT NULL
-);
-CREATE TABLE metadata (
-    file_id TEXT PRIMARY KEY, title TEXT, artists TEXT NOT NULL, album TEXT, duration_seconds REAL,
-    size_bytes INTEGER NOT NULL, last_modified_ms REAL NOT NULL, parser_version INTEGER NOT NULL, content_hash TEXT
-);
-CREATE TABLE cover_art (file_id TEXT PRIMARY KEY, mime_type TEXT NOT NULL, data BLOB NOT NULL);
-CREATE TABLE playback_state (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL);
-CREATE TABLE lyrics_scopes (root_id TEXT NOT NULL, relative_path TEXT NOT NULL, PRIMARY KEY (root_id, relative_path));
-CREATE TABLE lyrics_assignments (file_id TEXT PRIMARY KEY, lrc_file_id TEXT NOT NULL);
-CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-";
+use beatseam_core::http::block_on;
+#[cfg(test)]
+use beatseam_core::library_store::{AnalysisResult, PlaybackState, PlaylistRecord, TrackRecord};
+use beatseam_core::library_store::{SqlDriver, SqlValue, StoreError, prepare_schema};
+#[cfg(test)]
+use beatseam_core::metadata::{CoverArtBytes, TrackMetadata};
+use rusqlite::types::{ToSqlOutput, ValueRef};
+use rusqlite::{Connection, ToSql, params_from_iter};
 
 fn err(e: impl std::fmt::Display) -> StoreError {
     StoreError(e.to_string())
 }
 
-/// A [`LibraryStore`] in a SQLite file (or in memory, for tests). Rows come back in the order they were first written - an upsert
+/// A library store in a SQLite file (or in memory, for tests). Rows come back in the order they were first written - an upsert
 /// keeps its row's place - which is what the screens rely on for a stable library order.
 ///
 /// Calls are synchronous SQLite work behind a mutex; they are quick (indexed, small rows), and a host that must never block its UI
@@ -67,297 +40,54 @@ impl SqliteLibraryStore {
         // WAL keeps readers from blocking the writer and survives a crash mid-write; ignored (stays "memory") for an in-memory database.
         let _ = connection.pragma_update(None, "journal_mode", "WAL");
         connection.pragma_update(None, "foreign_keys", "ON").map_err(err)?;
-        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0)).map_err(err)?;
-        match version {
-            0 => {
-                connection.execute_batch(SCHEMA).map_err(err)?;
-                connection.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(err)?;
-            }
-            SCHEMA_VERSION => {}
-            newer => {
-                return Err(StoreError(format!(
-                    "This library database was written by a newer version of Beatseam (schema {newer}); this version understands schema {SCHEMA_VERSION}."
-                )));
-            }
-        }
-        Ok(Self { connection: Mutex::new(connection) })
+        let store = Self { connection: Mutex::new(connection) };
+        block_on(prepare_schema(&store))?;
+        Ok(store)
     }
+}
 
-    fn with<R>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<R>) -> Result<R, StoreError> {
+struct Param(SqlValue);
+
+impl ToSql for Param {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        Ok(ToSqlOutput::Borrowed(match &self.0 {
+            SqlValue::Null => ValueRef::Null,
+            SqlValue::Integer(v) => ValueRef::Integer(*v),
+            SqlValue::Real(v) => ValueRef::Real(*v),
+            SqlValue::Text(v) => ValueRef::Text(v.as_bytes()),
+            SqlValue::Blob(v) => ValueRef::Blob(v),
+        }))
+    }
+}
+
+impl SqlDriver for SqliteLibraryStore {
+    async fn run(&self, sql: &'static str, params: Vec<SqlValue>) -> Result<Vec<Vec<SqlValue>>, StoreError> {
         let connection = self.connection.lock().map_err(|_| err("the library database lock was poisoned by a panic"))?;
-        f(&connection).map_err(err)
-    }
-}
-
-fn track_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrackRecord> {
-    Ok(TrackRecord {
-        file_id: row.get(0)?,
-        root_id: row.get(1)?,
-        relative_path: row.get(2)?,
-        size_bytes: row.get::<_, i64>(3)? as u64,
-        last_modified_ms: row.get(4)?,
-        missing: row.get::<_, i64>(5)? != 0,
-    })
-}
-
-fn playlist_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<PlaylistRecord> {
-    let ids: String = row.get(4)?;
-    let track_file_ids = match serde_json::from_str::<Value>(&ids) {
-        Ok(Value::Array(items)) => items.into_iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
-        _ => Vec::new(),
-    };
-    Ok(PlaylistRecord { id: row.get(0)?, root_id: row.get(1)?, file_id: row.get(2)?, name: row.get(3)?, track_file_ids })
-}
-
-fn encode_playback_state(state: &PlaybackState) -> String {
-    let opened = match &state.opened_playlist_id {
-        OpenedPlaylist::Unset => json!({"kind": "unset"}),
-        OpenedPlaylist::Library => json!({"kind": "library"}),
-        OpenedPlaylist::Playlist(id) => json!({"kind": "playlist", "id": id}),
-    };
-    json!({
-        "playlistId": state.playlist_id,
-        "currentTrackFileId": state.current_track_file_id,
-        "rootId": state.root_id,
-        "openedPlaylistId": opened,
-        "openedRootId": state.opened_root_id,
-        "positionSeconds": state.position_seconds,
-        "loopMode": match state.loop_mode { LoopMode::Off => "off", LoopMode::All => "all", LoopMode::One => "one" },
-        "shuffleEnabled": state.shuffle_enabled,
-        "shuffleOrder": state.shuffle_order,
-        "volume": state.volume,
-        "nowPlayingOpen": state.now_playing_open,
-    })
-    .to_string()
-}
-
-/// Reads a saved state, tolerating missing fields (an older build's) and unknown ones (a newer build's).
-fn decode_playback_state(text: &str) -> Option<PlaybackState> {
-    let v: Value = serde_json::from_str(text).ok()?;
-    let string = |key: &str| v.get(key).and_then(Value::as_str).map(str::to_owned);
-    Some(PlaybackState {
-        playlist_id: string("playlistId"),
-        current_track_file_id: string("currentTrackFileId"),
-        root_id: string("rootId"),
-        opened_playlist_id: match v.get("openedPlaylistId") {
-            Some(Value::Object(o)) => match o.get("kind").and_then(Value::as_str) {
-                Some("library") => OpenedPlaylist::Library,
-                Some("playlist") => o.get("id").and_then(Value::as_str).map_or(OpenedPlaylist::Unset, |id| OpenedPlaylist::Playlist(id.to_owned())),
-                _ => OpenedPlaylist::Unset,
-            },
-            _ => OpenedPlaylist::Unset,
-        },
-        opened_root_id: string("openedRootId"),
-        position_seconds: v.get("positionSeconds").and_then(Value::as_f64).unwrap_or(0.0),
-        loop_mode: match v.get("loopMode").and_then(Value::as_str) {
-            Some("all") => LoopMode::All,
-            Some("one") => LoopMode::One,
-            _ => LoopMode::Off,
-        },
-        shuffle_enabled: v.get("shuffleEnabled").and_then(Value::as_bool).unwrap_or(false),
-        shuffle_order: v.get("shuffleOrder").and_then(Value::as_array).map(|a| a.iter().filter_map(|i| i.as_str().map(str::to_owned)).collect()),
-        volume: v.get("volume").and_then(Value::as_f64).unwrap_or(0.25),
-        now_playing_open: v.get("nowPlayingOpen").and_then(Value::as_bool).unwrap_or(false),
-    })
-}
-
-impl LibraryStore for SqliteLibraryStore {
-    async fn upsert_track(&self, track: TrackRecord) -> Result<(), StoreError> {
-        self.with(|c| {
-            c.execute(
-                "INSERT INTO tracks (file_id, root_id, relative_path, size_bytes, last_modified_ms, missing) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT(file_id) DO UPDATE SET root_id = ?2, relative_path = ?3, size_bytes = ?4, last_modified_ms = ?5, missing = ?6",
-                params![track.file_id, track.root_id, track.relative_path, track.size_bytes as i64, track.last_modified_ms, track.missing as i64],
-            )
-            .map(drop)
-        })
-    }
-
-    async fn delete_track(&self, file_id: &str) -> Result<(), StoreError> {
-        self.with(|c| c.execute("DELETE FROM tracks WHERE file_id = ?1", [file_id]).map(drop))
-    }
-
-    async fn upsert_playlist(&self, playlist: PlaylistRecord) -> Result<(), StoreError> {
-        let ids = Value::Array(playlist.track_file_ids.iter().cloned().map(Value::String).collect()).to_string();
-        self.with(|c| {
-            c.execute(
-                "INSERT INTO playlists (id, root_id, file_id, name, track_file_ids) VALUES (?1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT(id) DO UPDATE SET root_id = ?2, file_id = ?3, name = ?4, track_file_ids = ?5",
-                params![playlist.id, playlist.root_id, playlist.file_id, playlist.name, ids],
-            )
-            .map(drop)
-        })
-    }
-
-    async fn delete_playlist(&self, id: &str) -> Result<(), StoreError> {
-        self.with(|c| c.execute("DELETE FROM playlists WHERE id = ?1", [id]).map(drop))
-    }
-
-    async fn list_tracks(&self, root_id: &str) -> Result<Vec<TrackRecord>, StoreError> {
-        self.with(|c| {
-            c.prepare_cached("SELECT file_id, root_id, relative_path, size_bytes, last_modified_ms, missing FROM tracks WHERE root_id = ?1 ORDER BY rowid")?
-                .query_map([root_id], track_from)?
-                .collect()
-        })
-    }
-
-    async fn list_playlists(&self, root_id: &str) -> Result<Vec<PlaylistRecord>, StoreError> {
-        self.with(|c| {
-            c.prepare_cached("SELECT id, root_id, file_id, name, track_file_ids FROM playlists WHERE root_id = ?1 ORDER BY rowid")?
-                .query_map([root_id], playlist_from)?
-                .collect()
-        })
-    }
-
-    async fn list_all_tracks(&self) -> Result<Vec<TrackRecord>, StoreError> {
-        self.with(|c| {
-            c.prepare_cached("SELECT file_id, root_id, relative_path, size_bytes, last_modified_ms, missing FROM tracks ORDER BY rowid")?
-                .query_map([], track_from)?
-                .collect()
-        })
-    }
-
-    async fn list_all_playlists(&self) -> Result<Vec<PlaylistRecord>, StoreError> {
-        self.with(|c| {
-            c.prepare_cached("SELECT id, root_id, file_id, name, track_file_ids FROM playlists ORDER BY rowid")?.query_map([], playlist_from)?.collect()
-        })
-    }
-
-    async fn get_analysis(&self, file_id: &str) -> Result<Option<AnalysisResult>, StoreError> {
-        self.with(|c| {
-            c.query_row(
-                "SELECT file_id, normalization_gain, analyzed_at_ms, size_bytes, last_modified_ms, algorithm_version FROM analysis WHERE file_id = ?1",
-                [file_id],
-                |row| {
-                    Ok(AnalysisResult {
-                        file_id: row.get(0)?,
-                        normalization_gain: row.get(1)?,
-                        analyzed_at_ms: row.get(2)?,
-                        size_bytes: row.get::<_, i64>(3)? as u64,
-                        last_modified_ms: row.get(4)?,
-                        algorithm_version: row.get::<_, i64>(5)? as u32,
-                    })
-                },
-            )
-            .optional()
-        })
-    }
-
-    async fn put_analysis(&self, r: AnalysisResult) -> Result<(), StoreError> {
-        self.with(|c| {
-            c.execute(
-                "INSERT OR REPLACE INTO analysis (file_id, normalization_gain, analyzed_at_ms, size_bytes, last_modified_ms, algorithm_version) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![r.file_id, r.normalization_gain, r.analyzed_at_ms, r.size_bytes as i64, r.last_modified_ms, r.algorithm_version as i64],
-            )
-            .map(drop)
-        })
-    }
-
-    async fn get_metadata(&self, file_id: &str) -> Result<Option<TrackMetadata>, StoreError> {
-        self.with(|c| {
-            c.query_row("SELECT file_id, title, artists, album, duration_seconds, size_bytes, last_modified_ms, parser_version, content_hash FROM metadata WHERE file_id = ?1", [file_id], |row| {
-                let artists: String = row.get(2)?;
-                Ok(TrackMetadata {
-                    file_id: row.get(0)?,
-                    title: row.get(1)?,
-                    artists: match serde_json::from_str::<Value>(&artists) {
-                        Ok(Value::Array(items)) => items.into_iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
-                        _ => Vec::new(),
-                    },
-                    album: row.get(3)?,
-                    duration_seconds: row.get(4)?,
-                    size_bytes: row.get::<_, i64>(5)? as u64,
-                    last_modified_ms: row.get(6)?,
-                    parser_version: row.get::<_, i64>(7)? as u32,
-                    content_hash: row.get(8)?,
-                })
-            })
-            .optional()
-        })
-    }
-
-    async fn put_metadata(&self, m: TrackMetadata) -> Result<(), StoreError> {
-        let artists = Value::Array(m.artists.iter().cloned().map(Value::String).collect()).to_string();
-        self.with(|c| {
-            c.execute(
-                "INSERT OR REPLACE INTO metadata (file_id, title, artists, album, duration_seconds, size_bytes, last_modified_ms, parser_version, content_hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                params![m.file_id, m.title, artists, m.album, m.duration_seconds, m.size_bytes as i64, m.last_modified_ms, m.parser_version as i64, m.content_hash],
-            )
-            .map(drop)
-        })
-    }
-
-    async fn get_cover_art(&self, file_id: &str) -> Result<Option<String>, StoreError> {
-        self.with(|c| {
-            c.query_row("SELECT mime_type, data FROM cover_art WHERE file_id = ?1", [file_id], |row| {
-                let (mime, data): (String, Vec<u8>) = (row.get(0)?, row.get(1)?);
-                Ok(format!("data:{mime};base64,{}", encode_base64(&data)))
-            })
-            .optional()
-        })
-    }
-
-    async fn put_cover_art(&self, file_id: &str, art: Option<CoverArtBytes>) -> Result<(), StoreError> {
-        self.with(|c| match art {
-            Some(art) => c
-                .execute("INSERT OR REPLACE INTO cover_art (file_id, mime_type, data) VALUES (?1, ?2, ?3)", params![file_id, art.mime_type, art.data])
-                .map(drop),
-            None => c.execute("DELETE FROM cover_art WHERE file_id = ?1", [file_id]).map(drop),
-        })
-    }
-
-    async fn get_playback_state(&self) -> Result<Option<PlaybackState>, StoreError> {
-        let text: Option<String> = self.with(|c| c.query_row("SELECT json FROM playback_state WHERE id = 1", [], |row| row.get(0)).optional())?;
-        Ok(text.as_deref().and_then(decode_playback_state))
-    }
-
-    async fn put_playback_state(&self, state: PlaybackState) -> Result<(), StoreError> {
-        let json = encode_playback_state(&state);
-        self.with(|c| c.execute("INSERT OR REPLACE INTO playback_state (id, json) VALUES (1, ?1)", [json]).map(drop))
-    }
-
-    async fn get_lyrics_scopes(&self) -> Result<Vec<LyricsScope>, StoreError> {
-        self.with(|c| {
-            c.prepare_cached("SELECT root_id, relative_path FROM lyrics_scopes ORDER BY rowid")?
-                .query_map([], |row| Ok(LyricsScope { root_id: row.get(0)?, relative_path: row.get(1)? }))?
-                .collect()
-        })
-    }
-
-    async fn add_lyrics_scope(&self, scope: LyricsScope) -> Result<(), StoreError> {
-        self.with(|c| {
-            c.execute("INSERT OR IGNORE INTO lyrics_scopes (root_id, relative_path) VALUES (?1, ?2)", params![scope.root_id, scope.relative_path]).map(drop)
-        })
-    }
-
-    async fn remove_lyrics_scope(&self, root_id: &str, relative_path: &str) -> Result<(), StoreError> {
-        self.with(|c| c.execute("DELETE FROM lyrics_scopes WHERE root_id = ?1 AND relative_path = ?2", params![root_id, relative_path]).map(drop))
-    }
-
-    async fn get_lyrics_assignment(&self, file_id: &str) -> Result<Option<String>, StoreError> {
-        self.with(|c| c.query_row("SELECT lrc_file_id FROM lyrics_assignments WHERE file_id = ?1", [file_id], |row| row.get(0)).optional())
-    }
-
-    async fn put_lyrics_assignment(&self, file_id: &str, lrc_file_id: Option<String>) -> Result<(), StoreError> {
-        self.with(|c| match lrc_file_id {
-            Some(lrc) => c.execute("INSERT OR REPLACE INTO lyrics_assignments (file_id, lrc_file_id) VALUES (?1, ?2)", params![file_id, lrc]).map(drop),
-            None => c.execute("DELETE FROM lyrics_assignments WHERE file_id = ?1", [file_id]).map(drop),
-        })
-    }
-
-    async fn get_setting(&self, key: &str) -> Result<Option<String>, StoreError> {
-        self.with(|c| c.query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| row.get(0)).optional())
-    }
-
-    async fn put_setting(&self, key: &str, value: &str) -> Result<(), StoreError> {
-        self.with(|c| c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", params![key, value]).map(drop))
+        let mut statement = connection.prepare_cached(sql).map_err(err)?;
+        let columns = statement.column_count();
+        let mut rows = statement.query(params_from_iter(params.into_iter().map(Param))).map_err(err)?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next().map_err(err)? {
+            let mut values = Vec::with_capacity(columns);
+            for column in 0..columns {
+                values.push(match row.get_ref(column).map_err(err)? {
+                    ValueRef::Null => SqlValue::Null,
+                    ValueRef::Integer(v) => SqlValue::Integer(v),
+                    ValueRef::Real(v) => SqlValue::Real(v),
+                    ValueRef::Text(v) => SqlValue::Text(String::from_utf8_lossy(v).into_owned()),
+                    ValueRef::Blob(v) => SqlValue::Blob(v.to_vec()),
+                });
+            }
+            out.push(values);
+        }
+        Ok(out)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use beatseam_core::http::block_on;
-    use beatseam_core::library_store::MemoryLibraryStore;
+    use beatseam_core::library_store::{LibraryStore, LoopMode, LyricsScope, MemoryLibraryStore, OpenedPlaylist};
 
     use super::*;
 
@@ -556,18 +286,16 @@ mod tests {
     #[test]
     fn a_playback_state_written_by_an_older_or_newer_build_still_reads() {
         let store = SqliteLibraryStore::in_memory().unwrap();
-        store
-            .with(|c| {
-                c.execute("INSERT INTO playback_state (id, json) VALUES (1, ?1)", [r#"{"playlistId":"p","currentTrackFileId":"t","somethingNew":42}"#])
-                    .map(drop)
-            })
-            .unwrap();
+        block_on(
+            store.run("INSERT INTO playback_state (id, json) VALUES (1, ?1)", vec![r#"{"playlistId":"p","currentTrackFileId":"t","somethingNew":42}"#.into()]),
+        )
+        .unwrap();
         let read = block_on(store.get_playback_state()).unwrap().unwrap();
         assert_eq!(
             (read.playlist_id.as_deref(), read.volume, read.opened_playlist_id, read.loop_mode),
             (Some("p"), 0.25, OpenedPlaylist::Unset, LoopMode::Off)
         );
-        store.with(|c| c.execute("UPDATE playback_state SET json = 'not json'", []).map(drop)).unwrap();
+        block_on(store.run("UPDATE playback_state SET json = 'not json'", Vec::new())).unwrap();
         assert_eq!(block_on(store.get_playback_state()).unwrap(), None, "unreadable state means none, not a crash");
     }
 }
