@@ -32,8 +32,8 @@ import uniffi.beatseam_viewmodel.ViewportTier
 
 @Composable
 fun AppShell(store: AppStore) {
-    var namingPlaylist by remember { mutableStateOf(false) }
-    val ui = remember(store) { UiActions(store) { namingPlaylist = true } }
+    var playlistRequest by remember { mutableStateOf<PlaylistRequest?>(null) }
+    val ui = remember(store) { UiActions(store) { playlistRequest = it } }
     val model = store.model
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = maxWidth.value
@@ -48,7 +48,15 @@ fun AppShell(store: AppStore) {
                     Screens(model, store, ui)
                 }
             }
-            if (namingPlaylist) NewPlaylistDialog(store.core::createUserPlaylist) { namingPlaylist = false }
+            playlistRequest?.let { request ->
+                PlaylistDialog(request, { name ->
+                    when (request) {
+                        PlaylistRequest.Create -> store.core.createUserPlaylist(name)
+                        is PlaylistRequest.Rename -> store.core.renamePlaylist(name)
+                        is PlaylistRequest.Delete -> store.core.dispatch(Action.DeletePlaylist)
+                    }
+                }) { playlistRequest = null }
+            }
         }
     }
 }

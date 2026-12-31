@@ -25,6 +25,20 @@ pub trait MediaBytes: Read + Seek + Send + Sync {
     fn reopen(&self) -> Option<Box<dyn MediaBytes>> {
         None
     }
+    /// For sources still arriving that can't block a reader: what the decoder waits on. `None` when reads block.
+    fn pace(&self) -> Option<Box<dyn Pace>> {
+        None
+    }
+}
+
+/// Holds a decoder back until it can go on without reading past what has arrived. See [`GrowingBytes`].
+pub trait Pace {
+    /// Ready when the next packet can be read.
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()>;
+    /// Ready when the whole file is here.
+    fn poll_all(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()>;
+    /// Another reader of the same download, from the start.
+    fn restart(&self) -> Box<dyn MediaBytes>;
 }
 
 impl MediaBytes for std::fs::File {
@@ -50,5 +64,7 @@ impl DecodedAudio {
     }
 }
 
+mod growing;
 mod pcm;
+pub use growing::{Breathe, GrowingBytes, GrowingWriter};
 pub use pcm::{PcmCursor, PcmRead, PcmStream};

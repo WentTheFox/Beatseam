@@ -126,6 +126,8 @@ struct State {
     loop_mode: LoopMode,
     shuffle_enabled: bool,
     play_token: u64,
+    /// The `play_token` the end-of-track crossfade now under way belongs to.
+    crossfade_token: u64,
     loading_for_playback: bool,
     crossfade_seconds: f64,
     /// The playback position a crossfade has already been triggered (or ruled out as impossible) for - guards against
@@ -267,6 +269,7 @@ impl<E: AudioEngine + 'static, R: Runtime + 'static> PlaylistPlayer<E, R> {
                 loop_mode: LoopMode::Off,
                 shuffle_enabled: false,
                 play_token: 0,
+                crossfade_token: 0,
                 loading_for_playback: false,
                 crossfade_seconds: options.crossfade_seconds.unwrap_or(DEFAULT_CROSSFADE_SECONDS),
                 crossfade_triggered_for_position: None,
@@ -709,10 +712,17 @@ impl<E: AudioEngine + 'static, R: Runtime + 'static> PlaylistPlayer<E, R> {
         if !matches!(track_state.status, TrackPlayerStatus::Playing | TrackPlayerStatus::Paused) {
             return;
         }
-        self.inner.preload.tick(&PreloadTickInfo {
-            remaining_seconds: track_state.duration_seconds - track_state.position_seconds,
-            upcoming_file_ids: self.compute_upcoming_file_ids(PRELOAD_DEPTH),
-        });
+        let mut upcoming_file_ids = self.compute_upcoming_file_ids(PRELOAD_DEPTH);
+        // The track being faded in has left the preload cache and isn't the current one yet: without this it would be
+        // fetched all over again.
+        if track_state.pending_incoming.is_some() {
+            let state = self.state();
+            let incoming = state.pending_crossfade_file_ids.as_ref().map(|ids| &ids.incoming);
+            if !state.crossfade_is_manual_skip && upcoming_file_ids.first() == incoming {
+                upcoming_file_ids.remove(0);
+            }
+        }
+        self.inner.preload.tick(&PreloadTickInfo { remaining_seconds: track_state.duration_seconds - track_state.position_seconds, upcoming_file_ids });
         self.maybe_start_crossfade(track_state);
     }
 
@@ -767,6 +777,7 @@ impl<E: AudioEngine + 'static, R: Runtime + 'static> PlaylistPlayer<E, R> {
         if let Some(outgoing) = current {
             self.state_mut().pending_crossfade_file_ids = Some(CrossfadeFileIds { outgoing, incoming: next_file_id.clone() });
         }
+        self.state_mut().crossfade_token = token;
         let result = self.inner.track_player.crossfade_to(decoded, &plan, incoming_gain);
         // Mark this position as handled whether the crossfade actually started a transition or declined (e.g. status changed
         // underneath us) - either way, retrying on the very next ~200 ms tick would just re-evaluate the same already-decided
@@ -785,10 +796,13 @@ impl<E: AudioEngine + 'static, R: Runtime + 'static> PlaylistPlayer<E, R> {
     /// started here - the audio is already playing. Fires `on_advance` immediately rather than leaving callers to notice on
     /// their next poll.
     fn handle_crossfade_completed(&self) {
-        let manual = self.state().crossfade_is_manual_skip;
+        let (manual, superseded) = {
+            let state = self.state();
+            (state.crossfade_is_manual_skip, state.crossfade_token != state.play_token)
+        };
         // A manual skip already advanced the position to its target up front; only the natural end-of-track path still needs it
-        // advanced here.
-        if !manual {
+        // advanced here - unless another track has been chosen since it began, which moving on would step past.
+        if !manual && !superseded {
             {
                 let mut state = self.state_mut();
                 let is_last = state.position >= state.order.len() as i64 - 1;
@@ -929,6 +943,7 @@ impl<E: AudioEngine + 'static, R: Runtime + 'static> PlaylistPlayer<E, R> {
         let (token, initial_volume) = {
             let mut state = self.state_mut();
             state.loading_for_playback = autoplay;
+            state.pending_crossfade_file_ids = None;
             // If a newer play request (from a rapid manual skip, or a duplicate/spurious ended callback) starts before this one
             // finishes decoding, this call's eventual play must not run - two overlapping loads racing to start playback was the
             // second half of what caused a native crash this guards against (the first half was the track player's own

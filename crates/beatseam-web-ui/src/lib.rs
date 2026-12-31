@@ -8,6 +8,7 @@ mod lyrics_sync;
 mod overlays;
 mod player;
 mod playlist;
+mod playlist_dialog;
 mod settings;
 mod widgets;
 

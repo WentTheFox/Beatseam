@@ -11,10 +11,12 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 
 use crate::overlays::App;
+use crate::playlist_dialog::{Dialog, PlaylistDialog};
 
 thread_local! {
     static HOST: RefCell<Option<Host>> = const { RefCell::new(None) };
     static MODEL: RefCell<Option<RwSignal<AppViewModel>>> = const { RefCell::new(None) };
+    static DIALOG: Cell<Option<RwSignal<Option<Dialog>>>> = const { Cell::new(None) };
     static TIMER: Cell<Option<i32>> = const { Cell::new(None) };
     static DUE_NOW: Cell<bool> = const { Cell::new(false) };
     /// The one callback every timer runs, so that arming one allocates nothing.
@@ -64,7 +66,9 @@ pub async fn boot() {
     HOST.set(Some(host));
     listen(audio.clone());
     document().body().expect("body").set_inner_html("");
-    leptos::mount::mount_to_body(move || view! { <App model/> });
+    let dialog = RwSignal::new(None);
+    DIALOG.set(Some(dialog));
+    leptos::mount::mount_to_body(move || view! { <App model/><PlaylistDialog open=dialog/> });
     pump();
     let started = audio.start(move |out| {
         if let Ok(mut mixer) = mixer.lock() {
@@ -151,7 +155,35 @@ fn with_host(change: impl FnOnce(&mut Host)) {
 }
 
 pub fn act(action: Action) {
-    with_host(|host| host.dispatch(action));
+    // Some actions only ask the view to ask the person first.
+    let open_title = || MODEL.with_borrow(|m| *m).and_then(|m| m.with_untracked(|m| m.playlist.as_ref().map(|p| p.title.clone())));
+    let dialog = match &action {
+        Action::StartCreatePlaylist { .. } => Some(Dialog::Create),
+        Action::RenamePlaylist => open_title().map(Dialog::Rename),
+        Action::DeletePlaylist => open_title().map(Dialog::Delete),
+        _ => None,
+    };
+    match dialog {
+        Some(dialog) => {
+            if let Some(open) = DIALOG.get() {
+                open.set(Some(dialog));
+            }
+        }
+        None => with_host(|host| host.dispatch(action)),
+    }
+}
+
+/// The confirmed deletion, which [`act`] would ask about again.
+pub fn delete_playlist() {
+    with_host(|host| host.dispatch(Action::DeletePlaylist));
+}
+
+pub fn create_playlist(name: String) {
+    with_host(|host| host.create_user_playlist(name));
+}
+
+pub fn rename_playlist(name: String) {
+    with_host(|host| host.rename_playlist(name));
 }
 
 pub fn search(query: String) {

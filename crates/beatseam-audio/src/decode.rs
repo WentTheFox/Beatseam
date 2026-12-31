@@ -5,7 +5,7 @@ use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::task::{Poll, Waker};
 
-use beatseam_core::audio::{DecodedAudio, MediaBytes, PcmStream};
+use beatseam_core::audio::{DecodedAudio, MediaBytes, Pace, PcmStream};
 use symphonia::core::audio::sample::Sample;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error;
@@ -289,13 +289,16 @@ fn deliver(slot: &Mutex<Slot>, outcome: Outcome) {
     }
 }
 
-/// Decodes on a thread of its own and resolves as soon as there is enough to start playing; the rest goes on
+/// Decodes on a thread of its own (in the browser, between the page's other work) and resolves as soon as there is enough to start playing; the rest goes on
 /// arriving in the result's [`PcmStream`]. A file that doesn't say how long it is gets decoded whole first. The thread
 /// gives up once nothing holds the audio any more.
 pub async fn open_streaming(source: Box<dyn MediaBytes>, extension: Option<String>) -> Outcome {
     let slot = Arc::new(Mutex::new(Slot::default()));
     let shared = slot.clone();
-    std::thread::spawn(move || run(source, extension.as_deref(), &shared));
+    #[cfg(not(target_arch = "wasm32"))]
+    std::thread::spawn(move || beatseam_core::http::block_on(run(source, extension.as_deref(), shared)));
+    #[cfg(target_arch = "wasm32")]
+    wasm_bindgen_futures::spawn_local(async move { run(source, extension.as_deref(), shared).await });
     std::future::poll_fn(move |cx| {
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
         match slot.outcome.take() {
@@ -309,20 +312,42 @@ pub async fn open_streaming(source: Box<dyn MediaBytes>, extension: Option<Strin
     .await
 }
 
-fn run(source: Box<dyn MediaBytes>, extension: Option<&str>, slot: &Arc<Mutex<Slot>>) {
+async fn ready(pace: &mut Option<Box<dyn Pace>>) {
+    if let Some(pace) = pace {
+        std::future::poll_fn(|cx| pace.poll_ready(cx)).await;
+    }
+}
+
+async fn run(source: Box<dyn MediaBytes>, extension: Option<&str>, slot: Arc<Mutex<Slot>>) {
     // Taken before the source is read, and only used if it turns out to be needed.
     let spare = source.reopen();
-    let outcome = match Decoding::open(source, extension) {
-        Ok(decoding) => stream_from_start(decoding, extension, spare, slot),
+    let mut pace = source.pace();
+    ready(&mut pace).await;
+    let mut opened = Decoding::open(source, extension);
+    // Some files can't be opened from their beginning alone, such as one whose index is at the end.
+    if opened.is_err()
+        && let Some(pace) = &mut pace
+    {
+        std::future::poll_fn(|cx| pace.poll_all(cx)).await;
+        opened = Decoding::open(pace.restart(), extension);
+    }
+    let outcome = match opened {
+        Ok(decoding) => stream_from_start(decoding, pace, extension, spare, &slot).await,
         Err(error) => Some(Err(error)),
     };
     if let Some(outcome) = outcome {
-        deliver(slot, outcome);
+        deliver(&slot, outcome);
     }
 }
 
 /// The decoder of segment 0. Returns what is still to be handed over, if it never got as far as playing.
-fn stream_from_start(mut decoding: Decoding, extension: Option<&str>, mut spare: Option<Box<dyn MediaBytes>>, slot: &Arc<Mutex<Slot>>) -> Option<Outcome> {
+async fn stream_from_start(
+    mut decoding: Decoding,
+    mut pace: Option<Box<dyn Pace>>,
+    extension: Option<&str>,
+    mut spare: Option<Box<dyn MediaBytes>>,
+    slot: &Arc<Mutex<Slot>>,
+) -> Option<Outcome> {
     let mut whole = Whole::default();
     let mut stream: Option<(Arc<PcmStream>, Arc<Shared>)> = None;
     let mut waiting: Option<Arc<DecodedAudio>> = None;
@@ -333,6 +358,7 @@ fn stream_from_start(mut decoding: Decoding, extension: Option<&str>, mut spare:
         Arc::strong_count(slot) == 1 && (!delivered || slot.lock().unwrap_or_else(PoisonError::into_inner).outcome.is_some())
     };
     let result = loop {
+        ready(&mut pace).await;
         let chunk = match decoding.next(&mut samples) {
             Ok(Some(chunk)) => chunk,
             Ok(None) => break Ok(true),
@@ -526,6 +552,59 @@ mod tests {
     fn a_stream_of_something_else_fails_like_a_whole_file_does() {
         let source = Box::new(Cursor::new(b"not audio at all".to_vec()));
         assert!(beatseam_core::http::block_on(open_streaming(source, Some("mp3".into()))).is_err());
+    }
+
+    /// Feeds a source that can't block, as the browser's download does, and checks what comes out.
+    fn download_in_pieces(bytes: Vec<u8>, extension: &str) {
+        use beatseam_core::audio::GrowingBytes;
+
+        let whole = decode_audio(bytes.clone(), Some(extension)).unwrap();
+        let (writer, source) = GrowingBytes::new(None);
+        writer.set_tail(bytes[bytes.len() - 64 * 1024..].to_vec());
+        writer.set_total(bytes.len() as u64);
+        // A short file is only decoded once it is all here.
+        let early = bytes.len() > 1024 * 1024;
+        let half = if early { bytes.len() / 2 } else { bytes.len() };
+        writer.push(&bytes[..half]);
+        if !early {
+            writer.finish(Ok(()));
+        }
+
+        let audio = beatseam_core::http::block_on(open_streaming(Box::new(source), Some(extension.into()))).unwrap();
+        let stream = audio.stream.clone().unwrap();
+        if early {
+            assert!(!stream.is_done(), "ready to play while half is still to come");
+            for chunk in bytes[half..].chunks(50_000) {
+                writer.push(chunk);
+            }
+            writer.finish(Ok(()));
+        }
+        wait_for("the decode finished", || stream.is_done());
+        assert_eq!(stream.frames(), whole.channel_data[0].len() as u64);
+        let last = stream.frames() - 1;
+        assert_eq!(stream.sample(last, 0), Some(whole.channel_data[0][last as usize]));
+    }
+
+    #[test]
+    fn a_download_that_is_read_as_it_arrives_decodes_the_same_as_the_whole_file() {
+        download_in_pieces(wav(2, 44_100, 44_100 * 20, |i, _| (i % 2000) as i16), "wav");
+        download_in_pieces(include_bytes!("../tests/fixtures/vbr.mp3").to_vec(), "mp3");
+    }
+
+    #[test]
+    fn a_download_that_stops_short_ends_the_track_where_it_stopped() {
+        use beatseam_core::audio::GrowingBytes;
+
+        let bytes = wav(1, 44_100, 44_100 * 20, |i, _| (i % 2000) as i16);
+        let (writer, source) = GrowingBytes::new(None);
+        writer.set_tail(bytes[bytes.len() - 64 * 1024..].to_vec());
+        writer.set_total(bytes.len() as u64);
+        writer.push(&bytes[..bytes.len() / 2]);
+        let audio = beatseam_core::http::block_on(open_streaming(Box::new(source), Some("wav".into()))).unwrap();
+        writer.finish(Err("the connection dropped".into()));
+        let stream = audio.stream.clone().unwrap();
+        wait_for("the decode gave up", || stream.is_done());
+        assert!(stream.ready_frames() > 0 && stream.ready_frames() < 44_100 * 11);
     }
 
     fn wav(channels: u16, rate: u32, frames: usize, sample: impl Fn(usize, u16) -> i16) -> Vec<u8> {

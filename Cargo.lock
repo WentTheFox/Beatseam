@@ -919,6 +919,7 @@ dependencies = [
  "beatseam-core",
  "hound",
  "symphonia",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]

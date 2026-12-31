@@ -610,10 +610,13 @@ auto-advance, artwork, settings, and a phone-sized window. Done and still to do:
   schema and SQL as the native apps (`beatseam-core/src/library_store/sql.rs`). A reload syncs only what changed and
   restores the last track; play resumes from the saved position, though the bar reads 0:00 until then. One tab holds the
   database, others keep their library in memory.
-- Streaming playback: each track is downloaded whole and decoded with `decodeAudioData` before it starts.
+- (done) Streaming playback: a track starts while it downloads, decoded by our decoder as it arrives
+  (`GrowingBytes`). A seek past what has arrived waits for the download. Opus, and anything our decoder refuses,
+  is still downloaded whole and decoded by the browser.
 - (done) The lyrics sync screen (`beatseam-web-ui/src/lyrics_sync.rs`), by click or keyboard with the desktop app's
   keys. No swipe gestures yet, so a touch screen only has the buttons.
 - (done) Choosing a track's lyrics file from the server's (`lyrics_picker.rs`; the model is in `beatseam-viewmodel`).
+- (done) Naming, renaming and deleting your own playlists (`playlist_dialog.rs`). Android has the same dialogs.
 - Offline downloads.
 - (done) Media Session: play/pause, previous/next and seeking from the system's media controls, shown with title and
   artist (`platform-web/js/media.js`; the command types are shared with the desktop app in `beatseam-core`). No artwork

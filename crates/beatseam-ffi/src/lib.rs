@@ -146,6 +146,10 @@ impl BeatseamCore {
         self.run(move |host| host.create_user_playlist(name));
     }
 
+    pub fn rename_playlist(&self, name: String) {
+        self.run(move |host| host.rename_playlist(name));
+    }
+
     /// Pushes the current model and rows again, for a UI that just attached.
     pub fn refresh(&self) {
         let _ = self.commands.send(Command::Refresh);
