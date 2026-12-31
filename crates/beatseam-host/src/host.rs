@@ -150,7 +150,7 @@ pub struct Host {
     discord: DiscordStatus,
     raw_load: Rc<RefCell<Option<Result<RawPlaylist, String>>>>,
     raw_save: Rc<RefCell<Option<Result<(), String>>>>,
-    #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+    #[cfg(not(target_os = "android"))]
     media: Option<platform::SystemMediaControls>,
 }
 
@@ -374,7 +374,7 @@ impl Host {
             discord: DiscordStatus::default(),
             raw_load: Rc::default(),
             raw_save: Rc::default(),
-            #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+            #[cfg(not(target_os = "android"))]
             media: None,
         };
 
@@ -608,9 +608,15 @@ impl Host {
         self.media = platform::SystemMediaControls::new(window).inspect_err(|e| eprintln!("media controls unavailable: {e}")).ok();
     }
 
-    #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+    /// Connects the browser's media keys and "now playing" display. `wake` is to pump the host.
+    #[cfg(target_arch = "wasm32")]
+    pub fn attach_media_controls(&mut self, wake: impl Fn() + 'static) {
+        self.media = platform::SystemMediaControls::new(wake).ok();
+    }
+
+    #[cfg(not(target_os = "android"))]
     fn update_media_controls(&mut self, current: Option<(String, String, String)>) {
-        use platform_desktop::media_controls::{MediaCommand, MediaState};
+        use beatseam_core::media_controls::{MediaCommand, MediaState};
 
         let Some(media) = &self.media else { return };
         for command in media.commands() {
@@ -809,7 +815,7 @@ impl UiHost for Host {
         self.fetch_wanted_covers();
         let current = self.current_text();
         self.update_discord(now, current.as_ref());
-        #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+        #[cfg(not(target_os = "android"))]
         self.update_media_controls(current);
 
         let drained = self.pending_sync_open.as_ref().and_then(|slot| slot.borrow_mut().take());

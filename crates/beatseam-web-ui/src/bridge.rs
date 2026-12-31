@@ -57,6 +57,7 @@ pub async fn boot() {
     };
     host.set_viewport_width(width());
     host.set_wake_notifier(Arc::new(|| schedule(0)));
+    host.attach_media_controls(|| schedule(0));
     let (audio, mixer) = host.web_audio();
     let model = RwSignal::new(host.model());
     MODEL.set(Some(model));

@@ -20,6 +20,7 @@ pub mod discord;
 pub mod file_access;
 pub mod http;
 pub mod lyrics;
+pub mod media_controls;
 pub mod metadata;
 pub mod offline;
 pub mod playback;

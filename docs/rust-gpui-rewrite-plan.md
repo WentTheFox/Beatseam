@@ -613,7 +613,10 @@ auto-advance, artwork, settings, and a phone-sized window. Done and still to do:
   database, others keep their library in memory.
 - Streaming playback: each track is downloaded whole and decoded with `decodeAudioData` before it starts.
 - Browser-picked local folders, offline downloads, the lyrics sync editor.
-- Media Session (system media keys), keyboard shortcuts, drag and drop.
+- (done) Media Session: play/pause, previous/next and seeking from the system's media controls, shown with title and
+  artist (`platform-web/js/media.js`; the command types are shared with the desktop app in `beatseam-core`). No artwork
+  yet, and a page that plays through Web Audio alone may not get the browser's own widget.
+- Keyboard shortcuts, drag and drop.
 - Visual parity suite and screen reader pass (NVDA or VoiceOver); neither has been run.
 - Building it in CI and into the server image.
 - Chromium and Safari are untested.

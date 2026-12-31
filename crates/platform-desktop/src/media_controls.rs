@@ -5,34 +5,9 @@ use std::ffi::c_void;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+use beatseam_core::media_controls::SEEK_STEP_SECONDS;
+pub use beatseam_core::media_controls::{MediaCommand, MediaState};
 use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig, SeekDirection};
-
-/// What the person pressed outside the app.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum MediaCommand {
-    Play,
-    Pause,
-    Toggle,
-    Next,
-    Previous,
-    SeekBy(f64),
-    SeekTo(f64),
-}
-
-/// What the controls are to show.
-#[derive(Clone, Debug, PartialEq)]
-pub struct MediaState {
-    pub title: String,
-    pub artist: String,
-    pub duration_seconds: f64,
-    pub position_seconds: f64,
-    pub playing: bool,
-}
-
-/// A step the arrow buttons of a control without a distance of its own seek by.
-const SEEK_STEP_SECONDS: f64 = 10.0;
-/// How far the position may drift from where the system expects it before it is told again.
-const DRIFT_SECONDS: f64 = 2.0;
 
 pub struct SystemMediaControls {
     controls: MediaControls,
@@ -69,12 +44,8 @@ impl SystemMediaControls {
             }
             return;
         };
-        let before = self.shown.as_ref();
-        let new_track = before.is_none_or(|(s, _)| (&s.title, &s.artist, s.duration_seconds) != (&state.title, &state.artist, state.duration_seconds));
-        let moved = before.is_none_or(|(s, at)| {
-            let expected = s.position_seconds + if s.playing { at.elapsed().as_secs_f64() } else { 0.0 };
-            s.playing != state.playing || (state.position_seconds - expected).abs() > DRIFT_SECONDS
-        });
+        let new_track = state.is_new_track(self.shown.as_ref().map(|(s, _)| s));
+        let moved = state.has_moved(self.shown.as_ref().map(|(s, at)| (s, at.elapsed().as_secs_f64())));
         if new_track {
             let _ = self.controls.set_metadata(MediaMetadata {
                 title: Some(&state.title),

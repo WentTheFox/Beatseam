@@ -2,11 +2,13 @@
 #![cfg(target_arch = "wasm32")]
 
 mod audio;
+mod media;
 mod offline;
 mod store;
 mod transport;
 
 pub use audio::{WebAudio, decode_audio};
+pub use media::SystemMediaControls;
 pub use offline::{NoFiles, NoOfflineBackend};
 pub use store::WebStore;
 pub use transport::FetchTransport;
