@@ -676,6 +676,38 @@ fn reconcile_is_a_no_op_while_a_crossfade_is_in_flight() {
     assert_eq!(f.current().as_deref(), Some("b"), "the pending transition still completes to the original next track");
 }
 
+#[test]
+fn a_track_chosen_during_a_transition_is_not_stepped_past_when_the_transition_completes() {
+    let f = near_the_end();
+    f.player.check_preload();
+    f.settle();
+    assert!(f.player.get_state().track.pending_incoming.is_some());
+
+    // Chosen while the fade is under way, and still loading when the fade ends.
+    f.engine.gate_decode("y");
+    let p = f.player.clone();
+    let chosen = f.pool.spawn(async move { p.set_playlist(ids(&["x", "y", "z"]), Some("y"), PlaylistOptions::default()).await });
+    f.settle();
+    f.engine.fire_ended("source-0");
+    assert_eq!(f.current().as_deref(), Some("y"));
+    assert_eq!(f.player.get_state().pending_crossfade_file_ids, None);
+    f.engine.release_decode("y");
+    f.settle();
+    assert!(chosen.is_done());
+    assert_eq!((f.current().as_deref(), f.status()), (Some("y"), TrackPlayerStatus::Playing));
+}
+
+#[test]
+fn the_incoming_track_of_a_transition_is_not_fetched_again() {
+    let f = near_the_end();
+    f.player.check_preload();
+    f.settle();
+    let decoded = f.engine.0.decode_call_count.get();
+    f.player.check_preload();
+    f.settle();
+    assert_eq!(f.engine.0.decode_call_count.get(), decoded);
+}
+
 // ---------------------------------------------------------------- manual skips
 
 #[test]
