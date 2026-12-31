@@ -680,3 +680,14 @@ fn block_on_pool<T: 'static>(f: &Fixture, future: Pin<Box<dyn Future<Output = T>
 
 #[path = "app_actions_tests.rs"]
 mod actions;
+
+#[test]
+fn a_rescan_reads_the_folder_again_where_a_refresh_does_not() {
+    let f = fixture();
+    block_on(f.app.refresh_library(false)).unwrap();
+    f.log.borrow_mut().scanned.clear();
+    block_on(f.app.refresh_library(false)).unwrap();
+    assert!(!f.log.borrow().scanned.contains(&"root-1".to_owned()));
+    block_on(f.app.rescan_root("root-1")).unwrap();
+    assert!(f.log.borrow().scanned.contains(&"root-1".to_owned()));
+}

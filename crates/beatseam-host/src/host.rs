@@ -17,7 +17,7 @@ use beatseam_app::{AppState, PlaylistContext, ScreenState};
 use beatseam_audio::MixerEngine;
 use beatseam_core::discord::DiscordNowPlayingInfo;
 use beatseam_core::file_access::{FileAccess, RootKind};
-use beatseam_core::library_scan::{find_playlist_candidate_tracks, write_playlist_file};
+use beatseam_core::library_scan::{find_playlist_candidate_tracks, find_playlist_file, write_playlist_file};
 use beatseam_core::library_store::{LibraryStore, LoopMode, TrackRecord};
 use beatseam_core::lyrics::{LyricsLoader, format_lrc};
 use beatseam_core::metadata::track_to_file_ref;
@@ -30,7 +30,7 @@ use beatseam_server_mode::{
 use beatseam_tags::LoftyTagReader;
 use beatseam_viewmodel::{
     Action, AppExtras, AppOptions, AppViewModel, LyricsSyncInput, OnboardingInput, ServerSignInInput, SignInPhase,
-    SyncInputModality, TrackDetails, UiHost, ViewportTier, build_app,
+    SyncInputModality, TrackDetails, RawPlaylist, UiHost, ViewportTier, build_app,
 };
 use web_time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -151,6 +151,8 @@ pub struct Host {
     player_errors: Rc<RefCell<Vec<String>>>,
     pending_sync_open: Option<Rc<RefCell<Option<(String, LyricsSyncInput, beatseam_core::lyrics::Tags)>>>>,
     discord: DiscordStatus,
+    raw_load: Rc<RefCell<Option<Result<RawPlaylist, String>>>>,
+    raw_save: Rc<RefCell<Option<Result<(), String>>>>,
     #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
     media: Option<platform::SystemMediaControls>,
 }
@@ -376,6 +378,8 @@ impl Host {
             player_errors,
             pending_sync_open: None,
             discord: DiscordStatus::default(),
+            raw_load: Rc::default(),
+            raw_save: Rc::default(),
             #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
             media: None,
         };
@@ -427,10 +431,11 @@ impl Host {
         let app = self.app.clone();
         let runtime = self.runtime.clone();
         PlaylistActionCallbacks {
-            rescan: Some(Rc::new(move |_root_id: &str| {
+            rescan: Some(Rc::new(move |root_id: &str| {
                 let app = app.clone();
+                let root_id = root_id.to_owned();
                 runtime.spawn(Box::pin(async move {
-                    let _ = app.refresh_library(false).await;
+                    let _ = app.rescan_root(&root_id).await;
                 }));
             })),
             on_opened: Some({
@@ -644,6 +649,37 @@ impl Host {
         if let Some(media) = &mut self.media {
             media.update(state);
         }
+    }
+
+    /// Reads the open playlist's own file for the raw editor.
+    fn load_raw_playlist(&mut self) {
+        let open = self.app.store().read(|s| match &s.navigation.screen {
+            ScreenState::Playlist(c) => Some((c.root.id.clone(), c.playlist.clone())),
+            ScreenState::Library => None,
+        });
+        let Some((root_id, playlist)) = open else { return };
+        let files = self.files.clone();
+        let slot = self.raw_load.clone();
+        self.spawn(async move {
+            let loaded = async {
+                let file = find_playlist_file(&*files, &root_id, &playlist).await.map_err(|e| e.to_string())?;
+                let text = files.read_file_text(&file, Default::default()).await.map_err(|e| e.to_string())?;
+                // Saving would write the replacement characters over whatever was really there.
+                if text.contains('\u{fffd}') {
+                    return Err("This file isn't UTF-8 text, so it can't be edited here without damaging it.".to_owned());
+                }
+                Ok(RawPlaylist {
+                    crlf: text.contains("\r\n"),
+                    text: text.replace("\r\n", "\n"),
+                    root_id,
+                    playlist_id: playlist.id.clone(),
+                    relative_path: file.relative_path,
+                    name: playlist.name.clone(),
+                })
+            }
+            .await;
+            *slot.borrow_mut() = Some(loaded);
+        });
     }
 
     fn open_lyrics_editor(&mut self) {
@@ -921,6 +957,75 @@ impl UiHost for Host {
         });
     }
 
+    fn report_error(&mut self, title: &str, message: &str) {
+        self.app.add_error(title, Some(message));
+    }
+
+    fn user_playlists_active(&self) -> bool {
+        self.mode().is_some_and(|m| m.is_active())
+    }
+
+    fn create_user_playlist(&mut self, name: String) {
+        if name.trim().is_empty() {
+            return;
+        }
+        let callbacks = self.callbacks();
+        let app = self.app.clone();
+        self.spawn(async move {
+            app.create_user_playlist_and_open(&name, &[], &callbacks).await;
+        });
+    }
+
+    fn rename_playlist(&mut self, name: String) {
+        if name.trim().is_empty() {
+            return;
+        }
+        let app = self.app.clone();
+        self.spawn(async move {
+            app.rename_open_user_playlist(&name).await;
+        });
+    }
+
+    fn take_raw_playlist(&mut self) -> Option<Result<RawPlaylist, String>> {
+        self.raw_load.borrow_mut().take()
+    }
+
+    fn take_raw_save(&mut self) -> Option<Result<(), String>> {
+        self.raw_save.borrow_mut().take()
+    }
+
+    fn save_raw_playlist(&mut self, playlist: RawPlaylist) {
+        let files = self.files.clone();
+        let app = self.app.clone();
+        let slot = self.raw_save.clone();
+        self.spawn(async move {
+            let text = if playlist.crlf { playlist.text.replace('\n', "\r\n") } else { playlist.text };
+            let result = files.write_file_text(&playlist.root_id, &playlist.relative_path, &text).await.map_err(|e| e.to_string());
+            let saved = result.is_ok();
+            *slot.borrow_mut() = Some(result);
+            if !saved {
+                return;
+            }
+            let _ = app.rescan_root(&playlist.root_id).await;
+            // A rescan leaves the open screen as it was, so the playlist is opened again from what it found.
+            let id = playlist.playlist_id;
+            let root_id = playlist.root_id;
+            let found = app.store().read(|s| {
+                let ScreenState::Playlist(open) = &s.navigation.screen else { return None };
+                let root = s.library.roots_with_library().into_iter().find(|r| r.root.id == root_id)?;
+                let record = root.playlists.iter().find(|p| p.id == id && open.playlist.id == id)?.clone();
+                Some((root.root.clone(), record))
+            });
+            let Some((root, record)) = found else { return };
+            let tracks = app.store().read(|s| {
+                s.library.roots_with_library().iter().find(|r| r.root.id == root.id).map(|r| r.tracks_by_id.values().cloned().collect::<Vec<_>>())
+            });
+            if let Some(tracks) = tracks {
+                app.store().dispatch(move |s| s.navigation.playlist_screen_opened(PlaylistContext { root, playlist: record, tracks }));
+            }
+        });
+    }
+
     fn dispatch(&mut self, action: Action) {
         match action {
             // Navigation / overlays
@@ -1013,10 +1118,10 @@ impl UiHost for Host {
             Action::AddFolder | Action::AddLyricsFolder | Action::AddLyricsFolderScope => {
                 // Intercepted by the view's file dialog.
             }
-            Action::RescanRoot { .. } => {
+            Action::RescanRoot { root_id } => {
                 let app = self.app.clone();
                 self.spawn(async move {
-                    let _ = app.refresh_library(false).await;
+                    let _ = app.rescan_root(&root_id).await;
                 });
             }
             Action::RemoveRoot { root_id } => {
@@ -1094,12 +1199,9 @@ impl UiHost for Host {
                     app.remove_open_playlist_tracks(&ids, &callbacks).await;
                 });
             }
-            Action::EditRawPlaylist => {
-                self.app.add_error("Edit raw playlist", Some("The raw .m3u8 editor isn't available here yet."));
-            }
-            Action::RenamePlaylist => {
-                self.app.add_error("Rename playlist", Some("Renaming needs a name prompt, which this app doesn't have yet."));
-            }
+            Action::EditRawPlaylist => self.load_raw_playlist(),
+            // The view asks for the name and calls `rename_playlist`.
+            Action::RenamePlaylist => {}
             Action::DeletePlaylist => {
                 let app = self.app.clone();
                 self.spawn(async move {

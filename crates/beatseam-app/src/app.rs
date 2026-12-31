@@ -653,6 +653,26 @@ where
         }
     }
 
+    /// Reads a folder again from disk, then reloads the library ([`refresh_library`](Self::refresh_library) alone only
+    /// rereads what was stored for a folder it already knows). With a server there are no folders, so this syncs.
+    pub async fn rescan_root(&self, root_id: &str) -> Result<(), String> {
+        let cfg = self.cfg();
+        if (cfg.server_active)() {
+            self.sync_server_library().await;
+            return Ok(());
+        }
+        let name = cfg.store.read(|s| s.library.roots_with_library().into_iter().find(|r| r.root.id == root_id).map(|r| r.root.display_name));
+        match cfg.jobs.scan_root(root_id, name.as_deref().unwrap_or(root_id)).await {
+            Ok(()) => self.refresh_library(false).await.map(drop),
+            Err(LibraryError::Cancelled) => Ok(()),
+            Err(error) => {
+                let text = message(error);
+                cfg.store.dispatch(move |s| s.library.library_error_set(Some(text.clone())));
+                Err("The folder could not be scanned.".to_owned())
+            }
+        }
+    }
+
     /// Checks in with the server and, if that changed anything, reloads the library from the store so the screens pick it up. Offline
     /// and other failures are quiet here (the server connection keeps them in its status for the settings screen); the cached library
     /// simply stays. `None` when there is no server connection.

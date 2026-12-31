@@ -5,9 +5,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use beatseam_viewmodel::{Action, AppViewModel, ScreenModel, ViewportTier};
+use beatseam_viewmodel::{Action, AppViewModel, RawPlaylist, ScreenModel, ViewportTier};
 use gpui::{
-    App, AppContext, ClickEvent, Context, Entity, IntoElement, Render, Role, SharedString, WeakEntity, Window, div, prelude::*, px,
+    App, AppContext, ClickEvent, Context, Entity, FocusHandle, Focusable, IntoElement, Render, Role, SharedString, WeakEntity, Window, div, prelude::*, px,
 };
 
 use crate::screens::*;
@@ -28,6 +28,11 @@ pub struct BeatseamAppView<H: UiHost + 'static> {
     pub crossfade_slider: Entity<Slider>,
     pub lyrics_menu_open: bool,
     pub reset_confirm_open: bool,
+    dialog: Option<Dialog>,
+    /// Takes the keyboard for a dialog without a text field, so Escape still reaches it.
+    dialog_focus: FocusHandle,
+    /// The dialog just opened, so its text field takes the keyboard on the next frame.
+    focus_dialog: bool,
 }
 
 impl<H: UiHost + 'static> BeatseamAppView<H> {
@@ -40,12 +45,15 @@ impl<H: UiHost + 'static> BeatseamAppView<H> {
         let volume_slider = cx.new(|cx| Slider::new("volume-slider", "Volume", 0.25, 0.0, 1.0, cx));
         let crossfade_slider = cx.new(|cx| Slider::new("crossfade-slider", "Crossfade duration", 5.0, 0.0, 30.0, cx));
         let host_for_view = host.clone();
-        let entity = cx.new(|_| Self {
+        let entity = cx.new(|cx| Self {
+            dialog_focus: cx.focus_handle(),
             host: host_for_view,
             search_input,
             server_address_input,
             lyrics_menu_open: false,
             reset_confirm_open: false,
+            dialog: None,
+            focus_dialog: false,
             seek_slider,
             volume_slider,
             crossfade_slider,
@@ -59,6 +67,7 @@ impl<H: UiHost + 'static> BeatseamAppView<H> {
                     cx.background_executor().timer(Duration::from_millis(50)).await;
                     let result = this.update(cx, |view, cx| {
                         view.host.borrow_mut().pump();
+                        view.poll_dialog(cx);
                         view.sync_inputs(cx);
                         cx.notify();
                     });
@@ -212,10 +221,115 @@ impl<H: UiHost + 'static> BeatseamAppView<H> {
         .detach();
     }
 
+    fn open_dialog(&mut self, dialog: Dialog, cx: &mut Context<Self>) {
+        self.dialog = Some(dialog);
+        self.focus_dialog = true;
+        cx.notify();
+    }
+
+    fn text_field(&self, label: &str, value: &str, multiline: bool, cx: &mut Context<Self>) -> Entity<TextInput> {
+        let palette = Palette::from_colors(self.host.borrow().model().colors);
+        cx.new(|cx| {
+            let mut input = TextInput::new("", cx).with_label(label);
+            if multiline {
+                input = input.multiline();
+            }
+            input.set_value(value, cx);
+            input.set_colors(palette.text, palette.text_alpha(0.45), palette.accent);
+            input
+        })
+    }
+
+    pub(crate) fn close_dialog(&mut self, cx: &mut Context<Self>) {
+        self.dialog = None;
+        cx.notify();
+    }
+
+    /// Escape, which must not throw away edits to a file.
+    pub(crate) fn dismiss_dialog(&mut self, cx: &mut Context<Self>) {
+        if let Some(Dialog::EditRaw { playlist, input, .. }) = &self.dialog
+            && input.read(cx).value() != playlist.text
+        {
+            return;
+        }
+        self.close_dialog(cx);
+    }
+
+    pub(crate) fn confirm_dialog(&mut self, cx: &mut Context<Self>) {
+        match &mut self.dialog {
+            Some(Dialog::NewPlaylist(input)) => {
+                let name = input.read(cx).value().to_owned();
+                if name.trim().is_empty() {
+                    return;
+                }
+                self.host.borrow_mut().create_user_playlist(name);
+            }
+            Some(Dialog::RenamePlaylist(input)) => {
+                let name = input.read(cx).value().to_owned();
+                if name.trim().is_empty() {
+                    return;
+                }
+                self.host.borrow_mut().rename_playlist(name);
+            }
+            Some(Dialog::DeletePlaylist(_)) => self.host.borrow_mut().dispatch(Action::DeletePlaylist),
+            // Stays open until the write has succeeded, so a failure loses nothing.
+            Some(Dialog::EditRaw { playlist, input, saving, error }) => {
+                if !*saving {
+                    *saving = true;
+                    *error = None;
+                    let text = input.read(cx).value().to_owned();
+                    self.host.borrow_mut().save_raw_playlist(RawPlaylist { text, ..playlist.clone() });
+                }
+                cx.notify();
+                return;
+            }
+            None => {}
+        }
+        self.close_dialog(cx);
+    }
+
+    /// Opens the raw editor once its file has been read, and closes it once it has been written.
+    fn poll_dialog(&mut self, cx: &mut Context<Self>) {
+        let loaded = self.host.borrow_mut().take_raw_playlist();
+        match loaded {
+            Some(Ok(playlist)) => {
+                let input = self.text_field("Playlist file", &playlist.text, true, cx);
+                self.open_dialog(Dialog::EditRaw { playlist, input, saving: false, error: None }, cx);
+            }
+            Some(Err(message)) => self.host.borrow_mut().report_error("Edit raw playlist", &message),
+            None => {}
+        }
+        let saved = self.host.borrow_mut().take_raw_save();
+        match (saved, &mut self.dialog) {
+            (Some(Ok(())), Some(Dialog::EditRaw { .. })) => self.close_dialog(cx),
+            (Some(Err(message)), Some(Dialog::EditRaw { saving, error, .. })) => {
+                *saving = false;
+                *error = Some(message);
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
     pub fn act(&mut self, action: Action, cx: &mut Context<Self>) {
         // Actions the view itself can complete with platform services (the system browser, the file dialog)
         // never reach the host; everything else is dispatched as-is.
         match &action {
+            Action::StartCreatePlaylist { .. } if self.host.borrow().user_playlists_active() => {
+                let input = self.text_field("Playlist name", "", false, cx);
+                self.open_dialog(Dialog::NewPlaylist(input), cx);
+                return;
+            }
+            Action::RenamePlaylist | Action::DeletePlaylist => {
+                let Some(name) = self.host.borrow().model().playlist.map(|p| p.title) else { return };
+                let dialog = if action == Action::DeletePlaylist {
+                    Dialog::DeletePlaylist(name)
+                } else {
+                    Dialog::RenamePlaylist(self.text_field("Playlist name", &name, false, cx))
+                };
+                self.open_dialog(dialog, cx);
+                return;
+            }
             Action::OpenUrl { url } | Action::OpenApprovalPage { url } | Action::CreateFirstAccount { url } => {
                 cx.open_url(url);
                 return;
@@ -402,6 +516,18 @@ impl<H: UiHost + 'static> Render for BeatseamAppView<H> {
             host.pump();
             host.model()
         };
+        self.poll_dialog(cx);
+        if self.focus_dialog {
+            match &self.dialog {
+                Some(Dialog::NewPlaylist(input) | Dialog::RenamePlaylist(input) | Dialog::EditRaw { input, .. }) => {
+                    let handle = input.focus_handle(cx);
+                    window.focus(&handle, cx);
+                }
+                Some(Dialog::DeletePlaylist(_)) => window.focus(&self.dialog_focus, cx),
+                None => {}
+            }
+        }
+        self.focus_dialog = false;
         request_frame_if_animating(&model, window);
         let palette = Palette::from_colors(model.colors);
         let weak = cx.entity().downgrade();
@@ -502,8 +628,13 @@ impl<H: UiHost + 'static> Render for BeatseamAppView<H> {
         {
             layers.push(
                 div()
+                    // Its own id keeps the ids inside it apart from the other layers'.
+                    .id("layer-now-playing")
                     .absolute()
+                    .top_0()
+                    .left_0()
                     .size_full()
+                    .occlude()
                     .bg(palette.bg)
                     .flex()
                     .flex_col()
@@ -514,11 +645,18 @@ impl<H: UiHost + 'static> Render for BeatseamAppView<H> {
         }
 
         // Settings / server screen / lyric sync / notifications overlays.
-        if let Some(settings) = &model.settings {
+        if let Some(settings) = &model.settings
+            && model.server_screen.is_none()
+        {
             layers.push(
                 div()
+                    // Its own id keeps the ids inside it apart from the other layers'.
+                    .id("layer-settings")
                     .absolute()
+                    .top_0()
+                    .left_0()
                     .size_full()
+                    .occlude()
                     .bg(palette.bg)
                     .flex()
                     .flex_col()
@@ -532,8 +670,13 @@ impl<H: UiHost + 'static> Render for BeatseamAppView<H> {
         {
             layers.push(
                 div()
+                    // Its own id keeps the ids inside it apart from the other layers'.
+                    .id("layer-server")
                     .absolute()
+                    .top_0()
+                    .left_0()
                     .size_full()
+                    .occlude()
                     .bg(palette.bg)
                     .flex()
                     .flex_col()
@@ -552,6 +695,9 @@ impl<H: UiHost + 'static> Render for BeatseamAppView<H> {
             && let Some(menu) = &model.header.lyrics_menu
         {
             layers.push(render_lyrics_menu(menu, &model, &palette, &weak));
+        }
+        if let Some(dialog) = &self.dialog {
+            layers.push(render_dialog(dialog, &palette, &weak, &self.dialog_focus));
         }
 
         div()

@@ -14,6 +14,7 @@ use beatseam_ui::BeatseamAppView;
 use beatseam_viewmodel::SyncInputModality;
 use beatseam_ui::slider::bind_slider_keys;
 use beatseam_ui::text_input::{Backspace, Copy, Cut, Delete, End, Home, Left, Paste, Right, SelectAll, SelectLeft, SelectRight, ShowCharacterPalette};
+use beatseam_ui::text_input::{Down, Enter, Escape, SelectDown, SelectUp, Up};
 
 fn bind_text_input_keys(cx: &mut App) {
     cx.bind_keys([
@@ -29,6 +30,13 @@ fn bind_text_input_keys(cx: &mut App) {
         KeyBinding::new("ctrl-x", Cut, Some("TextInput")),
         KeyBinding::new("home", Home, Some("TextInput")),
         KeyBinding::new("end", End, Some("TextInput")),
+        KeyBinding::new("up", Up, Some("TextInput")),
+        KeyBinding::new("down", Down, Some("TextInput")),
+        KeyBinding::new("shift-up", SelectUp, Some("TextInput")),
+        KeyBinding::new("shift-down", SelectDown, Some("TextInput")),
+        KeyBinding::new("enter", Enter, Some("TextInput")),
+        KeyBinding::new("escape", Escape, Some("TextInput")),
+        KeyBinding::new("escape", Escape, Some("Dialog")),
         KeyBinding::new("ctrl-shift-space", ShowCharacterPalette, Some("TextInput")),
     ]);
 }

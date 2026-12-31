@@ -173,7 +173,7 @@ pub(crate) fn render_playlist_pane<H: UiHost + 'static>(
             indicators.push(icon_element(Icon::Check, palette.accent, 16.0));
         }
         let mut row_el = div()
-            .id(format!("track-{}", row.file_id))
+            .id(format!("track-{index}-{}", row.file_id))
             .role(Role::ListItem)
             .aria_label(row.title.clone())
             .aria_selected(row.is_current)
@@ -232,7 +232,7 @@ pub(crate) fn render_playlist_pane<H: UiHost + 'static>(
         if let Some(before) = &row.insert_before {
             row_actions.push(icon_button(
                 weak,
-                format!("insert-before-{}", row.file_id),
+                format!("insert-before-{index}-{}", row.file_id),
                 &before.label,
                 Icon::ChevronUp,
                 Some(before.action.clone()),
@@ -245,7 +245,7 @@ pub(crate) fn render_playlist_pane<H: UiHost + 'static>(
         if let Some(add) = &row.add_to_playlist {
             row_actions.push(icon_button(
                 weak,
-                format!("add-to-playlist-{}", row.file_id),
+                format!("add-to-playlist-{index}-{}", row.file_id),
                 &add.label,
                 Icon::PlaylistPlus,
                 Some(add.action.clone()),
@@ -258,7 +258,7 @@ pub(crate) fn render_playlist_pane<H: UiHost + 'static>(
         if let Some(after) = &row.insert_after {
             row_actions.push(icon_button(
                 weak,
-                format!("insert-after-{}", row.file_id),
+                format!("insert-after-{index}-{}", row.file_id),
                 &after.label,
                 Icon::ChevronDown,
                 Some(after.action.clone()),

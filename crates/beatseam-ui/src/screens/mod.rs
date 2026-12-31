@@ -1,3 +1,4 @@
+mod dialogs;
 mod header;
 mod library;
 mod lyrics_sync;
@@ -12,6 +13,7 @@ mod settings;
 
 pub use lyrics_sync::bind_lyrics_sync_keys;
 
+pub(crate) use dialogs::*;
 pub(crate) use header::*;
 pub(crate) use library::*;
 pub(crate) use lyrics_sync::*;
