@@ -66,3 +66,14 @@ header { padding: 8px 16px; border-bottom: 1px solid var(--line); }
 .swatch.active { border-color: var(--text); }
 .confirm { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-top: 12px; }
 .restoring { display: grid; place-content: center; flex: 1; text-align: center; }
+.sync { display: flex; flex-direction: column; gap: 14px; text-align: center; }
+.sync .pane-header { text-align: left; }
+.sync-stage { display: flex; align-items: stretch; gap: 8px; }
+.sync-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.sync-lines p { margin: 0; }
+.sync-current { min-height: 72px; padding: 14px 16px; border: 2px solid var(--accent); border-radius: 12px; font-size: 24px; font-weight: 700; cursor: pointer; }
+.sync-done { display: grid; justify-items: center; gap: 10px; padding: 40px 0; font-size: 22px; }
+.sync-edge { flex: 0 0 64px; display: grid; place-items: center; cursor: pointer; }
+.sync-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
+.sync-legend li { display: flex; align-items: center; gap: 6px; padding: 6px 10px; }
+.sync-controls { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }

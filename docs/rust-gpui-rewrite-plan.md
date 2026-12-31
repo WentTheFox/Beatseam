@@ -612,7 +612,9 @@ auto-advance, artwork, settings, and a phone-sized window. Done and still to do:
   restores the last track; play resumes from the saved position, though the bar reads 0:00 until then. One tab holds the
   database, others keep their library in memory.
 - Streaming playback: each track is downloaded whole and decoded with `decodeAudioData` before it starts.
-- Browser-picked local folders, offline downloads, the lyrics sync editor.
+- (done) The lyrics sync screen (`beatseam-web-ui/src/lyrics_sync.rs`), by click or keyboard with the desktop app's
+  keys. No swipe gestures yet, so a touch screen only has the buttons.
+- Browser-picked local folders, offline downloads, choosing a track's lyrics file.
 - (done) Media Session: play/pause, previous/next and seeking from the system's media controls, shown with title and
   artist (`platform-web/js/media.js`; the command types are shared with the desktop app in `beatseam-core`). No artwork
   yet, and a page that plays through Web Audio alone may not get the browser's own widget.

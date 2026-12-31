@@ -151,9 +151,6 @@ pub(crate) fn render_lyrics_sync<H: UiHost + 'static>(
                 .child(div().text_center().text_size(px(24.0)).line_height(px(32.0)).font_weight(gpui::FontWeight::BOLD).child(sync.current_text.clone()))
                 .into_any_element(),
         );
-        if let Some(next) = &sync.next_text {
-            stage.push(div().w_full().text_center().text_size(px(16.0)).text_color(palette.text_alpha(0.6)).truncate().child(next.clone()).into_any_element());
-        }
         for line in &sync.upcoming {
             stage.push(div().w_full().text_center().text_size(px(14.0)).text_color(palette.text_alpha(0.45)).truncate().child(line.clone()).into_any_element());
         }

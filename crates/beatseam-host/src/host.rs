@@ -23,7 +23,7 @@ use beatseam_core::metadata::track_to_file_ref;
 use beatseam_core::offline::{LocalMatches, OfflineLibrary};
 use beatseam_core::playback::{PlaylistOptions, PlaylistPlayer, PlaylistPlayerOptions, ResolveTrack, TrackPlayerStatus};
 use beatseam_core::tasks::{AbortHandle, LocalRuntime, Runtime, SharedRuntime};
-use beatseam_server_mode::{DEFAULT_ID_LENGTH, ModeAwareFileAccess, ServerCovers, ServerMode, ServerModeDeps, random_id};
+use beatseam_server_mode::{DEFAULT_ID_LENGTH, EditedLine, ModeAwareFileAccess, ServerCovers, ServerLyricsEditing, ServerMode, ServerModeDeps, random_id};
 use beatseam_tags::LoftyTagReader;
 use beatseam_viewmodel::{
     Action, AppExtras, AppOptions, AppViewModel, LyricsSyncInput, OnboardingInput, RawPlaylist, ServerSignInInput, SignInPhase, SyncInputModality,
@@ -134,7 +134,7 @@ pub struct Host {
     details: Rc<RefCell<HashMap<String, TrackDetails>>>,
     details_fill_started: bool,
     last_details_ms: u64,
-    lyrics_requested: HashSet<String>,
+    lyrics_requested: Rc<RefCell<HashSet<String>>>,
     covers: Rc<ServerCovers<CoverSource>>,
     /// The tracks of the last view model that had no art: what is on screen is what gets fetched.
     covers_wanted: RefCell<Vec<String>>,
@@ -359,7 +359,7 @@ impl Host {
             details: Rc::new(RefCell::new(HashMap::new())),
             details_fill_started: false,
             last_details_ms: 0,
-            lyrics_requested: HashSet::new(),
+            lyrics_requested: Rc::default(),
             covers,
             covers_wanted: RefCell::default(),
             covers_requested: HashSet::new(),
@@ -524,10 +524,10 @@ impl Host {
 
     fn ensure_current_lyrics(&mut self) {
         let Some(current) = self.player.get_state().current_file_id else { return };
-        if self.lyrics_requested.contains(&current) {
+        if self.lyrics_requested.borrow().contains(&current) {
             return;
         }
-        self.lyrics_requested.insert(current.clone());
+        self.lyrics_requested.borrow_mut().insert(current.clone());
         {
             let mut map = self.details.borrow_mut();
             map.entry(current.clone()).or_default().lyrics_loading = true;
@@ -911,7 +911,7 @@ impl UiHost for Host {
         let file_id = format!("{root_id}:{relative}");
         let store = self.store.clone();
         let details = self.details.clone();
-        self.lyrics_requested.remove(&current);
+        self.lyrics_requested.borrow_mut().remove(&current);
         self.spawn(async move {
             let _ = store.put_lyrics_assignment(&current, Some(file_id)).await;
             let mut map = details.borrow_mut();
@@ -1521,7 +1521,26 @@ impl Host {
         let files = self.files.clone();
         let app = self.app.clone();
         let details = self.details.clone();
+        let server = self.mode().filter(|mode| mode.is_active());
+        let requested = self.lyrics_requested.clone();
         self.spawn(async move {
+            // The next look at the track loads what was just written.
+            let reload = |details: &mut HashMap<String, TrackDetails>| {
+                if let Some(entry) = details.get_mut(&track) {
+                    entry.lyrics = None;
+                    entry.lyrics_loading = false;
+                }
+                requested.borrow_mut().remove(&track);
+            };
+            // A server's library has its lyrics files on the server, which keeps their tags itself.
+            if let Some(mode) = server {
+                let lines: Vec<EditedLine> = entries.iter().map(|line| EditedLine { time_seconds: line.time_seconds, text: line.text.clone() }).collect();
+                match mode.save(&track, &lines).await {
+                    Ok(()) => reload(&mut details.borrow_mut()),
+                    Err(e) => app.add_error("Save lyrics", Some(&e.to_string())),
+                }
+                return;
+            }
             let scopes = store.get_lyrics_scopes().await.unwrap_or_default();
             let resolved = loader.resolve_assigned_lyrics_file(&scopes, &track).await;
             match resolved {
@@ -1529,13 +1548,7 @@ impl Host {
                     let text = format_lrc(&entries, &tags);
                     let root_id = file.id.split(':').next().unwrap_or_default().to_owned();
                     match files.write_file_text(&root_id, &file.relative_path, &text).await {
-                        Ok(()) => {
-                            let mut map = details.borrow_mut();
-                            if let Some(entry) = map.get_mut(&track) {
-                                entry.lyrics = None;
-                                entry.lyrics_loading = false;
-                            }
-                        }
+                        Ok(()) => reload(&mut details.borrow_mut()),
                         Err(e) => app.add_error("Save lyrics", Some(&e.to_string())),
                     }
                 }
