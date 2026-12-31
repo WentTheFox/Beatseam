@@ -6,6 +6,7 @@ use wasm_bindgen::JsCast;
 
 use crate::bridge::toggle_notifications;
 use crate::library::Library;
+use crate::lyrics_picker::LyricsPicker;
 use crate::lyrics_sync::LyricsSync;
 use crate::player::{MiniPlayer, NowPlaying};
 use crate::playlist::Playlist;
@@ -41,6 +42,7 @@ pub fn App(model: RwSignal<AppViewModel>) -> impl IntoView {
             <Server model/>
             <Notifications model/>
             <LyricsSync model/>
+            <LyricsPicker model/>
         </Show>
     }
 }

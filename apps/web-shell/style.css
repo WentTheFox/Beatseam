@@ -77,3 +77,7 @@ header { padding: 8px 16px; border-bottom: 1px solid var(--line); }
 .sync-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
 .sync-legend li { display: flex; align-items: center; gap: 6px; padding: 6px 10px; }
 .sync-controls { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
+.picker ul { margin: 0; padding: 0; list-style: none; }
+.picker input { width: 100%; box-sizing: border-box; margin: 8px 0; }
+.picker .row { width: 100%; text-align: left; }
+.picker .row.active { color: var(--accent); font-weight: 700; }

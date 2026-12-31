@@ -134,71 +134,136 @@ pub enum Action {
     OpenLyricsPicker,
     CloseLyricsEditor,
     CloseLyricsPicker,
+    /// Gives the picker's track that `.lrc` file, or none.
+    AssignLyrics {
+        lrc_file_id: Option<String>,
+    },
     Back,
     OpenLibrary,
     Backspace,
-    OpenUrl { url: String },
-    ReportLyrics { file_id: String },
+    OpenUrl {
+        url: String,
+    },
+    ReportLyrics {
+        file_id: String,
+    },
     // Playback
-    PlayTrack { file_id: String },
+    PlayTrack {
+        file_id: String,
+    },
     PlayPause,
     NextTrack,
     PreviousTrack,
-    SeekTo { position_seconds: f64 },
-    SetVolume { volume: f64 },
+    SeekTo {
+        position_seconds: f64,
+    },
+    SetVolume {
+        volume: f64,
+    },
     ToggleShuffle,
-    CycleLoop { from: LoopMode },
+    CycleLoop {
+        from: LoopMode,
+    },
     ToggleLyricsEnabled,
     // Library
     AddFolder,
     AddLyricsFolder,
-    RescanRoot { root_id: String },
-    RemoveRoot { root_id: String },
-    StartCreatePlaylist { root_id: String },
-    OpenUnplaylisted { root_id: String },
+    RescanRoot {
+        root_id: String,
+    },
+    RemoveRoot {
+        root_id: String,
+    },
+    StartCreatePlaylist {
+        root_id: String,
+    },
+    OpenUnplaylisted {
+        root_id: String,
+    },
     OpenNowPlayingPlaylist,
-    OpenPlaylist { root_id: String, playlist_id: String },
-    ContinueOnDevice { device_id: String },
-    RemoveLyricsScope { root_id: String, relative_path: String },
+    OpenPlaylist {
+        root_id: String,
+        playlist_id: String,
+    },
+    ContinueOnDevice {
+        device_id: String,
+    },
+    RemoveLyricsScope {
+        root_id: String,
+        relative_path: String,
+    },
     AddLyricsFolderScope,
     // Playlist screen
     ToggleReorderMode,
-    ToggleSelectTrack { file_id: String },
+    ToggleSelectTrack {
+        file_id: String,
+    },
     RemoveSelectedTracks,
     EditRawPlaylist,
     RenamePlaylist,
     DeletePlaylist,
-    AddPendingTrackToPlaylist { playlist_id: String, at_start: bool },
-    OpenAddToPlaylistDialog { file_id: String },
+    AddPendingTrackToPlaylist {
+        playlist_id: String,
+        at_start: bool,
+    },
+    OpenAddToPlaylistDialog {
+        file_id: String,
+    },
     DismissAddToPlaylistDialog,
     // Settings
-    SetTheme { theme_mode: ThemeMode },
-    SetAccent { accent_id: String },
-    SetVolumeNormalization { enabled: bool },
-    SetCrossfadeSeconds { seconds: f64 },
-    SetShowVolumeButtonOnNowPlaying { enabled: bool },
-    SetDiscordRichPresence { enabled: bool },
+    SetTheme {
+        theme_mode: ThemeMode,
+    },
+    SetAccent {
+        accent_id: String,
+    },
+    SetVolumeNormalization {
+        enabled: bool,
+    },
+    SetCrossfadeSeconds {
+        seconds: f64,
+    },
+    SetShowVolumeButtonOnNowPlaying {
+        enabled: bool,
+    },
+    SetDiscordRichPresence {
+        enabled: bool,
+    },
     ResetSettings,
     CloseResetConfirm,
     // Server
     SyncServer,
     SignOutServer,
     ManageAccount,
-    SetCacheOnPlay { enabled: bool },
-    SetStorageBudget { bytes: u64 },
+    SetCacheOnPlay {
+        enabled: bool,
+    },
+    SetStorageBudget {
+        bytes: u64,
+    },
     ResumeOfflineDownloads,
     ClearDownloads,
     // Notifications
-    DismissNotification { id: String },
+    DismissNotification {
+        id: String,
+    },
     ClearNotifications,
-    RunNotificationAction { id: String },
+    RunNotificationAction {
+        id: String,
+    },
     CloseNotifications,
     // Server sign-in / onboarding
-    SignIn { address: String },
+    SignIn {
+        address: String,
+    },
     CancelSignIn,
-    OpenApprovalPage { url: String },
+    OpenApprovalPage {
+        url: String,
+    },
     UseLocalFolders,
-    CreateFirstAccount { url: String },
+    CreateFirstAccount {
+        url: String,
+    },
     // Lyrics sync editor
     SyncMark,
     SyncBack,
@@ -206,7 +271,9 @@ pub enum Action {
     SyncSkip,
     SyncSave,
     SyncCancel,
-    SyncSeekBy { delta_seconds: f64 },
+    SyncSeekBy {
+        delta_seconds: f64,
+    },
 }
 
 /// One interactive control: its label, optional icon, action and enabled state.

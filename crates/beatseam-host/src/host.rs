@@ -26,8 +26,8 @@ use beatseam_core::tasks::{AbortHandle, LocalRuntime, Runtime, SharedRuntime};
 use beatseam_server_mode::{DEFAULT_ID_LENGTH, EditedLine, ModeAwareFileAccess, ServerCovers, ServerLyricsEditing, ServerMode, ServerModeDeps, random_id};
 use beatseam_tags::LoftyTagReader;
 use beatseam_viewmodel::{
-    Action, AppExtras, AppOptions, AppViewModel, LyricsSyncInput, OnboardingInput, RawPlaylist, ServerSignInInput, SignInPhase, SyncInputModality,
-    TrackDetails, UiHost, ViewportTier, build_app,
+    Action, AppExtras, AppOptions, AppViewModel, LyricsPickerInput, LyricsSyncInput, OnboardingInput, RawPlaylist, ServerSignInInput, SignInPhase,
+    SyncInputModality, TrackDetails, UiHost, ViewportTier, build_app,
 };
 use web_time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -135,6 +135,8 @@ pub struct Host {
     details_fill_started: bool,
     last_details_ms: u64,
     lyrics_requested: Rc<RefCell<HashSet<String>>>,
+    /// The open lyrics file picker (server libraries).
+    picker: Rc<RefCell<Option<LyricsPickerInput>>>,
     covers: Rc<ServerCovers<CoverSource>>,
     /// The tracks of the last view model that had no art: what is on screen is what gets fetched.
     covers_wanted: RefCell<Vec<String>>,
@@ -360,6 +362,7 @@ impl Host {
             details_fill_started: false,
             last_details_ms: 0,
             lyrics_requested: Rc::default(),
+            picker: Rc::default(),
             covers,
             covers_wanted: RefCell::default(),
             covers_requested: HashSet::new(),
@@ -679,6 +682,65 @@ impl Host {
         });
     }
 
+    /// Lists the server's lyrics files for the current track. A local library's view asks for a file itself, so
+    /// getting here without a server means it had no dialog to ask with.
+    fn open_lyrics_picker(&mut self) {
+        let Some(mode) = self.mode().filter(|mode| mode.is_active()) else {
+            self.app.add_error("Lyrics picker", Some("Choose a lyrics file from the file dialog."));
+            return;
+        };
+        let Some(track) = self.player.get_state().current_file_id else { return };
+        *self.picker.borrow_mut() = Some(LyricsPickerInput { track_file_id: track.clone(), ..Default::default() });
+        let (picker, app) = (self.picker.clone(), self.app.clone());
+        self.spawn(async move {
+            let source = mode.source(&track).await;
+            let mut open = picker.borrow_mut();
+            // Closed or reopened for another track while the server was answering.
+            let Some(input) = open.as_mut().filter(|input| input.track_file_id == track) else { return };
+            match source {
+                Ok(source) => {
+                    input.candidates = Some(source.candidates.into_iter().map(|file| (file.id, file.name)).collect());
+                    input.assigned = source.assigned;
+                }
+                Err(e) => {
+                    *open = None;
+                    app.add_error("Lyrics picker", Some(&e.to_string()));
+                }
+            }
+        });
+    }
+
+    fn assign_lyrics(&mut self, lrc_file_id: Option<String>) {
+        let Some(mode) = self.mode().filter(|mode| mode.is_active()) else { return };
+        let Some(track) = self.picker.borrow_mut().as_mut().filter(|input| !input.saving).map(|input| {
+            input.saving = true;
+            input.track_file_id.clone()
+        }) else {
+            return;
+        };
+        let (picker, app) = (self.picker.clone(), self.app.clone());
+        let (details, requested) = (self.details.clone(), self.lyrics_requested.clone());
+        self.spawn(async move {
+            match mode.assign(&track, lrc_file_id.as_deref()).await {
+                Ok(()) => {
+                    if let Some(entry) = details.borrow_mut().get_mut(&track) {
+                        entry.has_lyrics = lrc_file_id.is_some();
+                        entry.lyrics = None;
+                        entry.lyrics_loading = false;
+                    }
+                    requested.borrow_mut().remove(&track);
+                    picker.borrow_mut().take_if(|input| input.track_file_id == track);
+                }
+                Err(e) => {
+                    if let Some(input) = picker.borrow_mut().as_mut() {
+                        input.saving = false;
+                    }
+                    app.add_error("Lyrics file", Some(&e.to_string()));
+                }
+            }
+        });
+    }
+
     fn open_lyrics_editor(&mut self) {
         let Some(current) = self.player.get_state().current_file_id else { return };
         let loader = self.loader.clone();
@@ -754,6 +816,7 @@ impl UiHost for Host {
                 s
             }),
             notifications_open: self.notifications_open,
+            lyrics_picker: self.picker.borrow().clone(),
         };
         let mut model = self.app.store().read(|s| build_app(s, &live, &extras, &options));
         *self.details.borrow_mut() = extras.tracks;
@@ -1030,11 +1093,12 @@ impl UiHost for Host {
                 self.sync_input = None;
                 self.store_dispatch(|s| s.navigation.lyrics_editor_open_changed(false));
             }
-            Action::CloseLyricsPicker => self.store_dispatch(|s| s.navigation.lyrics_picker_open_changed(false)),
-            Action::OpenLyricsPicker => {
-                // Intercepted by the view (file dialog); reaching here means no dialog was available.
-                self.app.add_error("Lyrics picker", Some("Choose a lyrics file from the file dialog."));
+            Action::CloseLyricsPicker => {
+                *self.picker.borrow_mut() = None;
+                self.store_dispatch(|s| s.navigation.lyrics_picker_open_changed(false));
             }
+            Action::OpenLyricsPicker => self.open_lyrics_picker(),
+            Action::AssignLyrics { lrc_file_id } => self.assign_lyrics(lrc_file_id),
             Action::Backspace => {}
             Action::OpenUrl { url } => self.pending_open_url = Some(url),
             Action::OpenApprovalPage { url } => self.pending_open_url = Some(url),

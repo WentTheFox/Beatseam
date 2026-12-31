@@ -3,6 +3,7 @@
 
 mod bridge;
 mod library;
+mod lyrics_picker;
 mod lyrics_sync;
 mod overlays;
 mod player;
