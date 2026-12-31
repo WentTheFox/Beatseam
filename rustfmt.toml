@@ -1,0 +1,3 @@
+# Matches how the code was written before rustfmt ran over it.
+max_width = 160
+use_small_heuristics = "Max"

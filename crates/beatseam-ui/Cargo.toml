@@ -1,0 +1,17 @@
+[package]
+name = "beatseam-ui"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "GPUI desktop views rendering the shared beatseam-viewmodel screens."
+
+[dependencies]
+# Pinned by git revision, no local patches (docs/rust-gpui-rewrite-plan.md, "Decisions").
+gpui = { git = "https://github.com/zed-industries/zed", rev = "a701d985a8caac9c26f33e61afff4e102a32b303" }
+beatseam-viewmodel = { path = "../beatseam-viewmodel" }
+beatseam-app = { path = "../beatseam-app" }
+beatseam-core = { path = "../beatseam-core" }
+unicode-segmentation = "1"
+
+[dev-dependencies]
+beatseam-fixtures = { path = "../beatseam-fixtures" }

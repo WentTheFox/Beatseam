@@ -89,7 +89,7 @@ function createLimiter(max: number) {
  * subdirectories are recursed into concurrently (up to
  * MAX_CONCURRENT_LISTINGS listings at once) rather than one at a time -
  * each listDirectory call is a full HTTP round-trip for the self-hosted
- * server adapter (fileAccess.server.ts), so a library with hundreds of
+ * server-backed adapter, so a library with hundreds of
  * artist folders was previously hundreds of round-trips back to back; the
  * browser's File System Access API adapter benefits too, just less
  * dramatically since those calls don't cross the network. Result order is

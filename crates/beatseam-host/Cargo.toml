@@ -1,0 +1,24 @@
+[package]
+name = "beatseam-host"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "The native app host shared by every non-web UI: the real app state behind the view models (GPUI desktop, Compose on Android)."
+
+[dependencies]
+beatseam-app = { path = "../beatseam-app" }
+beatseam-core = { path = "../beatseam-core" }
+beatseam-viewmodel = { path = "../beatseam-viewmodel" }
+web-time = "1"
+beatseam-audio = { path = "../beatseam-audio" }
+beatseam-server-mode = { path = "../beatseam-server-mode" }
+beatseam-api = { path = "../beatseam-api" }
+beatseam-tags = { path = "../beatseam-tags" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Despite the name, everything in platform-desktop is std + cpal + ureq and runs on Android too.
+platform-desktop = { path = "../platform-desktop" }
+beatseam-native = { path = "../beatseam-native" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+platform-web = { path = "../platform-web" }

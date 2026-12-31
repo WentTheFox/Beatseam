@@ -52,8 +52,14 @@ docker run -p 8080:8080 \
   beatseam
 ```
 
-The container applies pending database migrations (`prisma migrate deploy`)
-every time it starts.
+The container applies pending database migrations every time it starts.
+
+The image runs the Rust server (`crates/beatseam-server`), which speaks the
+same API as this one and reads the same variables; this package's image is
+`Dockerfile.node`. The two share the database and the data volume, so to go
+back, run the previous image tag (or build `Dockerfile.node`). One difference:
+`BEATSEAM_TRUST_PROXY` above 1 trusts only the nearest proxy, so list the
+proxies' addresses instead if there are several.
 
 Building the image yourself (instead of pulling one) is documented in the
 root `Dockerfile`; CI publishes a multi-arch (amd64 + arm64) image to
@@ -152,30 +158,15 @@ nothing for a folder picker to do here).
 
 ## How the web app finds it
 
-`apps/web/src/adapters/fileAccess.composite.ts` wraps two `FileAccess`
-implementations behind one interface:
+A page served by this server asks it, once per load, whether the visitor is
+signed in (`ServerMode.connectSameOrigin()`). If so, the library, its audio and
+its lyrics come from `/api/v1`, and folders under `/music` appear without the
+browser asking for any permission. Signed out, or served by a static host, the
+web app reads folders picked in the browser instead.
 
-- `fileAccess.ts` — the browser picker, unchanged from before this existed.
-- `fileAccess.server.ts` — lists directories via this server's
-  `/api/roots` and `/api/roots/:rootId/entries` endpoints (structured
-  JSON, since a browser needs name/type/size/mtime to build the library
-  UI), and reads file bytes/text directly from `/library/:rootId/...`,
-  a plain `express.static` mount over the library directory - no
-  proxying route in between, so Range requests, conditional GETs, and
-  MIME types all come from Express's static file serving instead of
-  a hand-rolled equivalent.
-
-On first use the composite adapter probes `/api/roots` once. If it
-succeeds, server-exposed roots show up in the library list alongside any
-browser-picked ones — automatically, with no user action, since the
-operator already granted access by mounting the volume. If the probe
-fails (no `apps/server` behind this deployment), the composite adapter
-just behaves like the plain browser adapter from then on.
-
-One consequence: server-exposed roots can't be "revoked" from the UI the
-way a browser-picked folder can — there's nothing client-side to revoke,
-since the grant lives in how the container was started. Removing the
-volume mount and restarting the container is the equivalent.
+The older `/api/roots` and `/library` routes are still served, behind sign-in,
+for pages loaded before this changed. The web app no longer calls them, and the
+Rust server does not have them.
 
 ## Accounts and sign-in
 

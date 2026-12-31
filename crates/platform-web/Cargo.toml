@@ -1,0 +1,18 @@
+[package]
+name = "platform-web"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "The browser's side of the platform seams: fetch, storage and Web Audio. Empty on native targets."
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+beatseam-core = { path = "../beatseam-core" }
+js-sys = "0.3"
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+    "AudioBuffer", "AudioContext", "AudioDestinationNode", "AudioNode", "AudioWorklet", "AudioWorkletNode",
+    "AudioWorkletNodeOptions", "BaseAudioContext", "Blob", "BlobPropertyBag", "Crypto", "Event", "EventTarget",
+    "Headers", "MessageEvent", "MessagePort", "Request", "RequestCredentials", "RequestInit", "Response", "Storage",
+    "Url", "Window", "AbortSignal",
+] }

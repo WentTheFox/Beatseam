@@ -165,7 +165,7 @@ export function useCrossfadePlaybackDisplay(input: CrossfadePlaybackDisplayInput
   // its own doc), then a generic "Loading…" placeholder, rather than ever
   // falling all the way to the raw playback.currentFileId - on web
   // that's an internal composite routing key (scheme + root uuid +
-  // relativePath, see fileAccess.composite.ts), never meant for display,
+  // relativePath, see fileAccess.local.ts), never meant for display,
   // confirmed on-device as a literal "local::<uuid>:..." string flashing
   // in the title during the brief window before settledCurrentTrack (or,
   // on a cold launch, activeTracksById itself) catches up.

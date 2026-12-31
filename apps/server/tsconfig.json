@@ -16,7 +16,9 @@
   "include": [
     "src",
     "test",
+    "conformance",
     "vitest.config.ts",
+    "vitest.rust.config.ts",
     "tsup.config.ts",
     "prisma.config.ts"
   ]

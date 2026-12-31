@@ -26,7 +26,7 @@ export interface TrackMetadata {
   /**
    * A real content hash of the file at read time - FNV-1a of the full
    * bytes (contentHash.ts) for a platform that reads them directly, or a
-   * server-computed sha256 for fileAccess.server.ts's streamUrl path (see
+   * server-computed sha256 for the streamUrl path (see
    * FileAccess.getContentHash's doc - the server hashes its own local disk
    * copy, so the client never downloads the file just for this). The two
    * algorithms differing is fine: this is only ever compared against a

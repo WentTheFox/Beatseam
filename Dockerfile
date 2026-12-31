@@ -1,74 +1,71 @@
-# Builds and serves the Beatseam web app, plus (optionally) a small backend
-# that exposes a Docker-mounted music library to it - see apps/server.
+# The Beatseam server (crates/beatseam-server) with the web app (apps/web), serving a mounted music library.
 #
 #   docker build -t beatseam .
-#   docker run -p 8080:8080 -v ~/Music:/music/MyLibrary beatseam
+#   docker run -p 8080:8080 -e DATABASE_URL=postgresql://... -v ~/Music:/music/MyLibrary -v beatseam-data:/data beatseam
+#
+# Dockerfile.node builds the earlier TypeScript server over the same database and volumes.
 
-FROM node:22-alpine AS build
+FROM node:22-alpine AS web
 RUN corepack enable && corepack prepare pnpm@11.22.0 --activate
 WORKDIR /repo
 
-# .dockerignore excludes .git, so scripts/generate-build-info.mjs (run via
-# apps/web's prebuild hook) has no repo history to read `git rev-parse`/
-# `git describe` from in here - docker-publish.yml passes the real commit
-# and (for a version-tag push) version through these build args instead
-# (see that script's GIT_COMMIT_OVERRIDE/GIT_VERSION_OVERRIDE checks).
+# .dockerignore leaves out .git, so the build info comes in as build arguments (see scripts/generate-build-info.mjs).
 ARG GIT_COMMIT=unknown
 ENV GIT_COMMIT_OVERRIDE=$GIT_COMMIT
 ARG GIT_VERSION=unknown
 ENV GIT_VERSION_OVERRIDE=$GIT_VERSION
 
-# Install first with only manifests + lockfile so this layer is cached
-# whenever source changes but dependencies don't.
+# Manifests first, so dependencies are only reinstalled when they change.
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY patches ./patches
-# The workspace root's postinstall (scripts/generate-build-info.mjs) runs on
-# every `pnpm install`, including this manifests-only layer - needs to be
-# present before that command, not just after the full `COPY . .` below.
 COPY scripts ./scripts
 COPY apps/web/package.json apps/web/package.json
 COPY apps/server/package.json apps/server/package.json
 COPY apps/mobile/package.json apps/mobile/package.json
 COPY packages/api/package.json packages/api/package.json
+COPY packages/conformance/package.json packages/conformance/package.json
 COPY packages/core/package.json packages/core/package.json
 COPY packages/ui/package.json packages/ui/package.json
-# --filter scopes this to @beatseam/web + @beatseam/server and their actual
-# dependencies - apps/mobile's package.json is still present for correct
-# workspace resolution against the lockfile, but its own dependencies
-# (react-native, and transitively sqlite3 - a native module needing a
-# node-gyp compile) are never installed. That compile was crashing QEMU
-# outright under arm64 emulation ("qemu core dumped") during a cross-arch
-# CI build - this image never runs apps/mobile, so there was never a
-# reason to pay that cost (or carry that native-toolchain fragility) here.
+# The server is filtered in for the two browser libraries its account pages use.
 RUN pnpm install --frozen-lockfile --filter @beatseam/web... --filter @beatseam/server...
 
 COPY . .
 RUN pnpm --filter @beatseam/web build
-RUN pnpm --filter @beatseam/server build
-# Trims apps/server/node_modules down to its own production dependencies
-# (still symlinked to the shared pnpm store, so this is cheap).
-RUN pnpm --filter @beatseam/server deploy --prod /out/server
-RUN cp -r apps/web/dist /out/web
+# What crates/beatseam-server/build.rs reads from node_modules.
+RUN mkdir -p /assets/node_modules/.pnpm \
+  && cp -r node_modules/.pnpm/@simplewebauthn+browser@* node_modules/.pnpm/qrcode-generator@* /assets/node_modules/.pnpm/
 
-FROM node:22-alpine AS runtime
+FROM rust:1-bookworm AS server
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+# The whole workspace has to be there for Cargo to read it, though only the server is built.
+COPY crates ./crates
+COPY spikes ./spikes
+# Compiled into the server: the database migrations and the account pages.
+COPY apps/server/prisma/migrations ./apps/server/prisma/migrations
+COPY apps/server/public ./apps/server/public
+COPY --from=web /assets/node_modules ./node_modules
+RUN cargo build --release --locked -p beatseam-server
+
+FROM debian:bookworm-slim AS runtime
+# ffmpeg decodes what the built-in decoders can't; the certificates are for calls to Last.fm.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg && rm -rf /var/lib/apt/lists/*
+# The same user id as the TypeScript image's "node", so an existing data volume stays readable.
+RUN useradd --uid 1000 --user-group --no-create-home beatseam
 WORKDIR /app
-# ffmpeg decodes tracks for loudness analysis (apps/server/src/scanner/ffmpegDecoder.ts).
-RUN apk add --no-cache ffmpeg
-ENV NODE_ENV=production
+COPY --from=server /src/target/release/beatseam-server /usr/local/bin/beatseam-server
+COPY --from=web /repo/apps/web/dist ./web
+RUN mkdir -p /data /app/storage && chown beatseam:beatseam /data /app/storage
+ENV APP_ENV=production
+ENV SERVER_HOST=0.0.0.0
 ENV BEATSEAM_LIBRARY_ROOT=/music
 ENV BEATSEAM_WEB_DIST=/app/web
+# The generated server secret key lives here; keep it on a volume.
+ENV BEATSEAM_DATA_DIR=/data
 # Required at runtime, e.g. postgresql://beatseam:secret@postgres:5432/beatseam (see docker-compose.yml).
 ENV DATABASE_URL=
-COPY --from=build /out/server ./
-COPY --from=build /out/web ./web
-# The generated server secret key (and any future local state) lives here; keep it on a volume.
-ENV BEATSEAM_DATA_DIR=/data
-# Runs as the image's unprivileged "node" user. /data is created owned by it, so a new named volume
-# inherits that; a bind-mounted data folder (or an old root-owned volume) must be made writable for uid 1000.
-RUN mkdir -p /data && chown node:node /data
-USER node
+USER beatseam
 VOLUME ["/music", "/data"]
 EXPOSE 8080
-# Applies pending Prisma migrations (the prisma CLI is a production dependency
-# for exactly this) before the server starts. DATABASE_URL must point at Postgres.
-CMD ["sh", "-c", "node_modules/.bin/prisma migrate deploy && node dist/main.js"]
+# Brings the database up to date, then serves. PORT is what the TypeScript server called SERVER_PORT.
+CMD ["sh", "-c", "export SERVER_PORT=\"${SERVER_PORT:-${PORT:-8080}}\"; beatseam-server migrate --force && exec beatseam-server"]

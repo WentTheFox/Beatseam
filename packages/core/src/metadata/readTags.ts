@@ -92,7 +92,7 @@ export function readTags(fileBytes: ArrayBuffer): Promise<ParsedTags | null> {
 /**
  * Same as readTags, but for a same-origin HTTP(S) URL instead of
  * already-in-memory bytes - used by ensureTrackMetadata when the
- * FileAccess adapter exposes one (currently only fileAccess.server.ts).
+ * FileAccess adapter exposes one (no client adapter does at present).
  * jsmediatags' bundled XhrFileReader detects a plain URL string
  * (`canReadFile` matches `scheme://`) and issues ranged GET requests
  * (Range: bytes=...) for only the header/footer chunks tag parsing
