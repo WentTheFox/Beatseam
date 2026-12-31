@@ -215,10 +215,8 @@ pub fn fixture(kind: FixtureKind, tier: ViewportTier) -> Fixture {
         FixtureKind::Restoring => {
             state = base_state(Vec::new(), Vec::new(), ThemeMode::Light);
             state.restore = Default::default();
-            state.restore.lyrics_scopes_known(true);
             state.restore.step_advanced(beatseam_app::RestoringStep::ListingFolders);
             state.restore.step_advanced(beatseam_app::RestoringStep::ScanningLibrary);
-            state.restore.step_advanced(beatseam_app::RestoringStep::ScanningLyrics);
             state.restore.step_advanced(beatseam_app::RestoringStep::RestoringPlayback);
             live = idle_live();
         }
@@ -752,27 +750,24 @@ mod tests {
     }
 
     #[test]
-    fn restoring_shows_the_checklist_with_lyrics_scopes() {
+    fn restoring_shows_the_checklist() {
         let vm = find(FixtureKind::Restoring, ViewportTier::Narrow).view_model();
         assert_eq!(vm.screen, ScreenModel::Restoring);
         let restoring = vm.restoring.unwrap();
-        assert_eq!(restoring.steps.len(), 5);
+        assert_eq!(restoring.steps.len(), 4);
         assert_eq!(restoring.steps[0].state, StepVisualState::Done);
         assert_eq!(restoring.steps[1].state, StepVisualState::Done);
-        assert_eq!(restoring.steps[2].state, StepVisualState::Done);
-        assert_eq!(restoring.steps[3].label, "Restoring playback");
-        assert_eq!(restoring.steps[3].state, StepVisualState::Current);
-        assert_eq!(restoring.steps[4].state, StepVisualState::Pending);
+        assert_eq!(restoring.steps[2].label, "Restoring playback");
+        assert_eq!(restoring.steps[2].state, StepVisualState::Current);
+        assert_eq!(restoring.steps[3].state, StepVisualState::Pending);
     }
 
     #[test]
-    fn empty_library_offers_add_folder_and_wide_reserves_playlist_space() {
+    fn empty_library_has_nothing_playing_and_wide_reserves_playlist_space() {
         let vm = find(FixtureKind::EmptyLibrary, ViewportTier::Narrow).view_model();
         assert_eq!(vm.screen, ScreenModel::Library);
         let library = vm.library.as_ref().unwrap();
         assert!(library.roots.is_empty() && !library.is_loading_roots);
-        assert_eq!(library.add_folder.as_ref().unwrap().action, Action::AddFolder);
-        assert_eq!(library.add_folder.as_ref().unwrap().label, "Add Folder");
         assert!(vm.now_playing.as_ref().unwrap().disabled);
         assert_eq!(vm.mini_player.title, "Nothing playing");
         let wide = find(FixtureKind::EmptyLibrary, ViewportTier::Wide).view_model();
@@ -789,7 +784,6 @@ mod tests {
         assert!(sign_in.sign_in.enabled);
         assert_eq!(sign_in.sign_in.action, Action::SignIn { address: "https://music.example.com".into() });
         assert_eq!(onboarding.create_account_link.unwrap().action, Action::CreateFirstAccount { url: "https://music.example.com/setup".into() });
-        assert_eq!(onboarding.use_local_folders.action, Action::UseLocalFolders);
         assert!(vm.library.is_none());
     }
 
@@ -902,7 +896,6 @@ mod tests {
             assert_eq!(settings.crossfade_value_label, "8s");
             assert_eq!(settings.volume_value_label, "60%");
             assert_eq!(settings.server_row.as_ref().unwrap().value.as_deref(), Some("Not connected"));
-            assert!(settings.server_hint.is_some());
         }
     }
 

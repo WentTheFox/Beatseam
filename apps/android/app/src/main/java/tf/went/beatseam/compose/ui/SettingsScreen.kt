@@ -57,7 +57,6 @@ fun SettingsScreen(settings: SettingsModel, ui: UiActions) {
                 row.value?.let { Text(it, color = palette.faded(0.6f)) }
             }
         }
-        settings.serverHint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = palette.faded(0.6f)) }
 
         Section(settings.themeTitle)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

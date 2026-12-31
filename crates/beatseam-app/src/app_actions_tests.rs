@@ -67,7 +67,7 @@ fn now_playing_follows_the_live_shuffle_order_when_shuffle_is_on() {
 
 #[test]
 fn unplaylisted_opens_at_once_then_fills_in_with_the_tracks_no_playlist_references() {
-    let f = fixture_with(&[("Mix.m3u8", "Track A.mp3"), ("Track A.mp3", "a"), ("Loose One.mp3", "x"), ("Loose Two.mp3", "y")], vec![root()], &[]);
+    let f = fixture_with(&[("Mix.m3u8", "Track A.mp3"), ("Track A.mp3", "a"), ("Loose One.mp3", "x"), ("Loose Two.mp3", "y")], vec![root()]);
     f.restore(None);
     let (cb, opened, _) = callbacks();
     let app = f.app.clone();
@@ -89,7 +89,7 @@ fn unplaylisted_opens_at_once_then_fills_in_with_the_tracks_no_playlist_referenc
 
 #[test]
 fn asking_for_unplaylisted_again_while_viewing_it_does_not_walk_again_and_an_unknown_root_is_ignored() {
-    let f = fixture_with(&[("Loose.mp3", "x")], vec![root()], &[]);
+    let f = fixture_with(&[("Loose.mp3", "x")], vec![root()]);
     f.restore(None);
     let (cb, opened, _) = callbacks();
     for root_id in ["root-1", "root-1", "nope"] {

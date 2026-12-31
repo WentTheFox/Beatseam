@@ -61,7 +61,7 @@ pub fn build_playlist_screen(
         allow_add_to_playlist: is_unplaylisted,
     };
     let ordered = context.ordered_tracks();
-    let track_list = build_track_list(&ordered, &extras.tracks, &opts, !is_virtual && !is_own, is_own);
+    let track_list = build_track_list(&ordered, &extras.tracks, &opts, is_own);
 
     let toolbar_extra = Vec::new();
 

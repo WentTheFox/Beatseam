@@ -77,7 +77,6 @@ fn root(root: RootSectionModel) -> impl IntoView {
                 <h3 class="grow">{root.display_name}</h3>
                 {button(&root.rescan, "small")}
                 {root.create_playlist.as_ref().map(|c| button(c, "small"))}
-                {root.remove_root.as_ref().map(|c| button(c, "small"))}
             </div>
             <ul>{automatic}{playlists}</ul>
             {root.no_playlists_message.map(|m| view! { <p class="subtle">{m}</p> })}

@@ -17,7 +17,6 @@ import uniffi.beatseam_viewmodel.OnboardingModel
 
 @Composable
 fun OnboardingScreen(onboarding: OnboardingModel, ui: UiActions) {
-    val palette = LocalPalette.current
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         Arrangement.spacedBy(12.dp),
@@ -32,7 +31,5 @@ fun OnboardingScreen(onboarding: OnboardingModel, ui: UiActions) {
         }
         onboarding.signIn?.let { SignInForm(it, ui) }
         onboarding.createAccountLink?.let { ControlButton(it, ui.dispatch) }
-        ControlButton(onboarding.useLocalFolders, ui.dispatch)
-        Text(onboarding.footnote, style = MaterialTheme.typography.bodySmall, color = palette.faded(0.6f), textAlign = TextAlign.Center)
     }
 }

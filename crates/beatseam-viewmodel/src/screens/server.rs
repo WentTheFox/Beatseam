@@ -63,7 +63,7 @@ pub fn build_server_sign_in(input: &ServerSignInInput) -> ServerSignInModel {
     if input.uses_browser_session {
         return ServerSignInModel {
             uses_browser_session: true,
-            hint: "Take your library from this Beatseam server instead of this browser's folders.",
+            hint: "Sign in to load your library from this Beatseam server.",
             status_error: input.status_error.clone(),
             address: None,
             address_placeholder: None,
@@ -93,7 +93,7 @@ pub fn build_server_sign_in(input: &ServerSignInInput) -> ServerSignInModel {
     };
     ServerSignInModel {
         uses_browser_session: false,
-        hint: "Take your library from a Beatseam server instead of this device's folders.",
+        hint: "Sign in to the Beatseam server that has your library.",
         status_error: input.status_error.clone(),
         address: Some(input.address.clone()),
         address_placeholder: Some("https://music.example.com"),
@@ -132,8 +132,6 @@ pub struct OnboardingModel {
     pub setup_required: Option<SetupRequiredModel>,
     pub sign_in: Option<ServerSignInModel>,
     pub create_account_link: Option<Control>,
-    pub use_local_folders: Control,
-    pub footnote: &'static str,
     pub colors: crate::tokens::Colors,
 }
 
@@ -155,8 +153,6 @@ pub fn build_onboarding(input: &OnboardingInput, colors: crate::tokens::Colors) 
         sign_in: (!input.setup_required).then_some(sign_in),
         create_account_link: create_account_url
             .map(|url| Control::new("New server with no accounts yet? Create the first account in a browser", None, Action::CreateFirstAccount { url })),
-        use_local_folders: Control::new("Use folders on this device instead", None, Action::UseLocalFolders),
-        footnote: "You can connect a server later from Settings.",
         colors,
     }
 }

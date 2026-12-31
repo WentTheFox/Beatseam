@@ -1,4 +1,4 @@
-//! First-run onboarding: connect to a server or use local folders.
+//! Onboarding: connecting to a server, which there is nothing to play without.
 
 use beatseam_viewmodel::{AppViewModel, Icon, OnboardingModel};
 use gpui::{AnyElement, Entity, IntoElement, WeakEntity, div, prelude::*, px};
@@ -94,18 +94,7 @@ fn render_onboarding_screen<H: UiHost + 'static>(
                         .border_color(palette.border)
                         .bg(palette.surface)
                         .children(card),
-                )
-                .child(div().flex().justify_center().child(button(
-                    weak,
-                    "onboarding-local",
-                    &model.use_local_folders.label,
-                    None,
-                    Some(model.use_local_folders.action.clone()),
-                    model.use_local_folders.enabled,
-                    palette,
-                    false,
-                )))
-                .child(div().text_center().text_color(palette.text_alpha(0.55)).text_size(px(12.0)).child(model.footnote)),
+                ),
         )
         .into_any_element()
 }

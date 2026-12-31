@@ -23,13 +23,11 @@ pub struct RestoringStepModel {
 pub struct RestoringModel {
     pub app_title: &'static str,
     pub steps: Vec<RestoringStepModel>,
-    pub has_lyrics_scopes: bool,
 }
 
 pub fn build_restoring(restore: &RestoreState) -> RestoringModel {
     let steps = RESTORING_STEPS
         .iter()
-        .filter(|(step, _)| *step != RestoringStep::ScanningLyrics || restore.has_lyrics_scopes)
         .map(|(step, label)| {
             let state = if restore.is_step_completed(*step) {
                 StepVisualState::Done
@@ -41,7 +39,7 @@ pub fn build_restoring(restore: &RestoreState) -> RestoringModel {
             RestoringStepModel { step: *step, label, state }
         })
         .collect();
-    RestoringModel { app_title: "Beatseam", steps, has_lyrics_scopes: restore.has_lyrics_scopes }
+    RestoringModel { app_title: "Beatseam", steps }
 }
 
 #[cfg(test)]
@@ -49,7 +47,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn renders_the_checklist_and_hides_lyrics_without_scopes() {
+    fn renders_the_checklist() {
         let mut restore = RestoreState::default();
         restore.step_advanced(RestoringStep::ListingFolders);
         restore.step_advanced(RestoringStep::ScanningLibrary);
@@ -58,12 +56,6 @@ mod tests {
         assert_eq!(labels, ["Listing folders", "Scanning library", "Restoring playback", "Loading playlist"]);
         assert_eq!(model.steps[0].state, StepVisualState::Done);
         assert_eq!(model.steps[1].state, StepVisualState::Current);
-        assert_eq!(model.steps[2].state, StepVisualState::Pending);
-
-        restore.lyrics_scopes_known(true);
-        let model = build_restoring(&restore);
-        assert_eq!(model.steps.len(), 5);
-        assert_eq!(model.steps[2].label, "Scanning lyrics");
         assert_eq!(model.steps[2].state, StepVisualState::Pending);
     }
 }

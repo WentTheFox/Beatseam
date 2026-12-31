@@ -142,20 +142,8 @@ impl BeatseamCore {
         self.run(|host| host.toggle_notifications());
     }
 
-    pub fn add_folder(&self, path: String) {
-        self.run(move |host| host.add_folder_path(PathBuf::from(path)));
-    }
-
-    pub fn add_lyrics_folder(&self, path: String) {
-        self.run(move |host| host.add_lyrics_folder_path(PathBuf::from(path)));
-    }
-
-    pub fn pick_lyrics_file(&self, path: String) {
-        self.run(move |host| host.pick_lyrics_file_path(PathBuf::from(path)));
-    }
-
-    pub fn create_playlist_folder(&self, root_id: String, path: String) {
-        self.run(move |host| host.create_playlist_folder(root_id, PathBuf::from(path)));
+    pub fn create_user_playlist(&self, name: String) {
+        self.run(move |host| host.create_user_playlist(name));
     }
 
     /// Pushes the current model and rows again, for a UI that just attached.

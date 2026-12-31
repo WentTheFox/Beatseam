@@ -59,9 +59,7 @@ fun LibraryPane(library: LibraryModel, header: HeaderModel, ui: UiActions) {
                         Text(root.displayName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         ControlIcon(root.rescan, ui.dispatch, Icon.REFRESH, 20.dp)
                         root.createPlaylist?.let { ControlIcon(it, ui.dispatch, Icon.PLAYLIST_PLUS, 20.dp) }
-                        root.removeRoot?.let { ControlIcon(it, ui.dispatch, Icon.DELETE, 20.dp, palette.error) }
                     }
-                    if (root.scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 items(root.automatic) { row ->
                     LibraryRow(if (row.loading) Icon.PROGRESS_CLOCK else row.icon, row.label, null, row.highlighted) { ui.dispatch(row.action) }
@@ -71,23 +69,8 @@ fun LibraryPane(library: LibraryModel, header: HeaderModel, ui: UiActions) {
                 }
                 root.noPlaylistsMessage?.let { item { Text(it, color = palette.faded(0.55f)) } }
             }
-            if (library.lyricsScopes.isNotEmpty()) {
-                item { Text("Lyrics folders", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium) }
-                items(library.lyricsScopes) { scope ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MdiIcon(Icon.SUBTITLES, null, 18.dp, palette.faded(0.7f))
-                        Text(scope.label, Modifier.weight(1f).padding(start = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        ControlIcon(scope.remove, ui.dispatch, Icon.CLOSE, 16.dp)
-                    }
-                }
-            }
             if (library.roots.isEmpty() && !library.isLoadingRoots) item {
-                Text("No folders yet. Add one to start listening.", Modifier.padding(vertical = 24.dp), color = palette.faded(0.6f))
-            }
-            library.addFolder?.let { add ->
-                item {
-                    ControlButton(add, ui.dispatch, true, if (library.addFolderBusy) library.addFolderBusyLabel else add.label)
-                }
+                Text("Nothing in the library yet.", Modifier.padding(vertical = 24.dp), color = palette.faded(0.6f))
             }
         }
     }

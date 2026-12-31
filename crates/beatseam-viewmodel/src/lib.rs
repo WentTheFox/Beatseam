@@ -26,7 +26,7 @@ pub use crossfade_art::{
     tonearm_angle_for_radius, tonearm_angle_inner_deg, tonearm_angle_outer_deg, tonearm_lifted, tonearm_rotation_deg, turns_per_second,
 };
 pub use format::{format_ago, format_notification_ago, format_seconds};
-pub use host::{RawPlaylist, UiHost};
+pub use host::UiHost;
 pub use icon_paths::icon_path;
 pub use layout::{MEDIUM_MIN_WIDTH, PaneLayout, ViewportTier, WIDE_MIN_WIDTH, pane_layout};
 pub use screens::*;

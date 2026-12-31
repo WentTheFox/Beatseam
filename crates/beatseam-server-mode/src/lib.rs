@@ -20,7 +20,7 @@ pub use lyrics_editing::{EditedLine, LyricsEditError, LyricsSource, ServerLyrics
 pub use mutation_queue::{MutationQueue, MutationQueueState, MutationSender, Rejection, Spawn};
 pub use random_id::{DEFAULT_ID_LENGTH, random_id};
 pub use server_covers::{CoverError, CoverFetch, CoverFetchError, ServerCovers};
-pub use server_file_access::{ModeAwareFileAccess, NoOffline, OfflineAccess, ServerFileAccess, ServerLink, unsupported};
+pub use server_file_access::{NoOffline, OfflineAccess, ServerFileAccess, ServerLink, unsupported};
 pub use server_mode::{NoSecretStore, SecretStore, ServerMode, ServerModeDeps, ServerModeError, ServerStatus, SyncKind, SyncOutcome, lyrics_from_dto};
 pub use server_url::{is_private_host, normalize_server_url};
 pub use user_playlists::{UserPlaylistDeps, UserPlaylistError, is_user_playlist_id};

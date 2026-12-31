@@ -3,7 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -15,27 +15,22 @@ use beatseam_app::{
 use beatseam_app::{AppState, PlaylistContext, ScreenState};
 use beatseam_audio::MixerEngine;
 use beatseam_core::discord::DiscordNowPlayingInfo;
-use beatseam_core::file_access::{FileAccess, RootKind};
-use beatseam_core::library_scan::{find_playlist_candidate_tracks, find_playlist_file, write_playlist_file};
 use beatseam_core::library_store::{LibraryStore, LoopMode, TrackRecord};
-use beatseam_core::lyrics::{LyricsLoader, format_lrc};
+use beatseam_core::lyrics::LyricsLoader;
 use beatseam_core::metadata::track_to_file_ref;
-use beatseam_core::offline::{LocalMatches, OfflineLibrary};
+use beatseam_core::offline::OfflineLibrary;
 use beatseam_core::playback::{PlaylistOptions, PlaylistPlayer, PlaylistPlayerOptions, ResolveTrack, TrackPlayerStatus};
 use beatseam_core::tasks::{AbortHandle, LocalRuntime, Runtime, SharedRuntime};
-use beatseam_server_mode::{DEFAULT_ID_LENGTH, EditedLine, ModeAwareFileAccess, ServerCovers, ServerLyricsEditing, ServerMode, ServerModeDeps, random_id};
-use beatseam_tags::LoftyTagReader;
+use beatseam_server_mode::{DEFAULT_ID_LENGTH, EditedLine, ServerCovers, ServerFileAccess, ServerLyricsEditing, ServerMode, ServerModeDeps, random_id};
 use beatseam_viewmodel::{
-    Action, AppExtras, AppOptions, AppViewModel, LyricsPickerInput, LyricsSyncInput, OnboardingInput, RawPlaylist, ServerSignInInput, SignInPhase,
-    SyncInputModality, TrackDetails, UiHost, ViewportTier, build_app,
+    Action, AppExtras, AppOptions, AppViewModel, LyricsPickerInput, LyricsSyncInput, OnboardingInput, ServerSignInInput, SignInPhase, SyncInputModality,
+    TrackDetails, UiHost, ViewportTier, build_app,
 };
 use web_time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crate::jobs::{CoverSource, DownloadSource, HostApp, HostJobs, HostOffline, HostPlayer, HostServer, HostStore, Scanned, ServerCell};
-use crate::platform::{self, AudioDevice, Folders, Store as PlatformStore};
+use crate::platform::{self, AudioDevice, Store as PlatformStore};
 use crate::secrets::{HostSecretStore, SecretBackend};
-
-const ONBOARDING_DONE_KEY: &str = "desktop:onboarding_done";
 
 /// Drives `future` to completion on the local runtime against the wall clock (startup only, for the server
 /// and offline-library opens, which read only local storage).
@@ -72,7 +67,7 @@ fn drive<T: 'static>(runtime: &Arc<LocalRuntime>, future: impl std::future::Futu
 
 /// What a platform decides about its host.
 pub struct HostConfig {
-    /// Where the database, granted folders and downloads live.
+    /// Where the database and downloads live.
     pub data_dir: PathBuf,
     /// How this device is listed on the server.
     pub device_name: String,
@@ -109,13 +104,10 @@ pub struct Host {
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     audio: AudioDevice,
     _ticker: PlaybackTicker<MixerEngine<crate::jobs::HostFiles>, LocalRuntime>,
-    files: Arc<crate::jobs::HostFiles>,
     store: Arc<HostStore>,
     runtime: Arc<LocalRuntime>,
-    folders: Folders,
     server: ServerCell,
     offline: HostOffline,
-    matches: Arc<LocalMatches>,
     loader: Arc<LyricsLoader<crate::jobs::HostFiles, HostStore>>,
 
     viewport_width: f32,
@@ -123,13 +115,11 @@ pub struct Host {
     server_address: String,
     sign_in: Rc<RefCell<ServerSignInInput>>,
     sign_in_abort: Rc<RefCell<Option<AbortHandle>>>,
-    onboarding_dismissed: bool,
     notifications_open: bool,
     reorder: bool,
     selected: HashSet<String>,
     sync_input: Option<LyricsSyncInput>,
     sync_track: Option<String>,
-    sync_tags: beatseam_core::lyrics::Tags,
 
     details: Rc<RefCell<HashMap<String, TrackDetails>>>,
     details_fill_started: bool,
@@ -141,17 +131,13 @@ pub struct Host {
     /// The tracks of the last view model that had no art: what is on screen is what gets fetched.
     covers_wanted: RefCell<Vec<String>>,
     covers_requested: HashSet<String>,
-    scanning: Rc<RefCell<HashSet<String>>>,
     remote: Rc<RefCell<Vec<beatseam_server_mode::RemotePlayback>>>,
     last_remote_ms: u64,
-    is_adding_folder: bool,
     continue_error: Option<String>,
     pending_open_url: Option<String>,
     player_errors: Rc<RefCell<Vec<String>>>,
-    pending_sync_open: Option<Rc<RefCell<Option<(String, LyricsSyncInput, beatseam_core::lyrics::Tags)>>>>,
+    pending_sync_open: Option<Rc<RefCell<Option<(String, LyricsSyncInput)>>>>,
     discord: DiscordStatus,
-    raw_load: Rc<RefCell<Option<Result<RawPlaylist, String>>>>,
-    raw_save: Rc<RefCell<Option<Result<(), String>>>>,
     #[cfg(not(target_os = "android"))]
     media: Option<platform::SystemMediaControls>,
 }
@@ -174,7 +160,6 @@ impl Host {
         let HostConfig { data_dir, device_name, secrets, input_modality, cover_art } = config;
         let store: Arc<PlatformStore> = Arc::new(platform::open_store(&data_dir).await?);
         runtime.set_now(clock_ms());
-        let folders = Folders::open(&data_dir);
 
         let server: ServerCell = Rc::new(RefCell::new(None));
         let covers = Rc::new({
@@ -208,21 +193,9 @@ impl Host {
         .await
         .map_err(|e| e.to_string())?;
 
-        let matches = Arc::new(LocalMatches::default());
-        matches.load(&*store).await;
-        let files = Arc::new(ModeAwareFileAccess::new(folders.files(), mode.clone(), offline.clone()).with_local_matches(matches.clone()));
-        let scanning = Rc::new(RefCell::new(HashSet::new()));
+        let files = Arc::new(ServerFileAccess::new(mode.clone(), offline.clone()));
         let scanned = Scanned::default();
-        let jobs = Rc::new(HostJobs::new(
-            files.clone(),
-            store.clone(),
-            runtime.clone(),
-            server.clone(),
-            scanning.clone(),
-            scanned.clone(),
-            matches.clone(),
-            folders.files(),
-        ));
+        let jobs = Rc::new(HostJobs::new(files.clone(), store.clone(), runtime.clone(), server.clone(), scanned.clone()));
         let loader = jobs.loader();
 
         let (engine, mut audio) = platform::new_engine(files.clone())?;
@@ -264,10 +237,6 @@ impl Host {
             let cell = server.clone();
             Rc::new(move || cell.borrow().as_ref().is_some_and(|m| m.is_active()))
         };
-        let always_rescan_root = {
-            let cell = server.clone();
-            Rc::new(move |root_id: &str| cell.borrow().as_ref().is_some_and(|m| m.roots().iter().any(|r| r.id == root_id)))
-        };
         let on_playback_persisted = {
             let cell = server.clone();
             let player = player.clone();
@@ -306,7 +275,6 @@ impl Host {
             jobs,
             runtime: runtime.clone(),
             server_active,
-            always_rescan_root,
             on_playback_persisted,
             on_synced_setting,
         });
@@ -324,9 +292,6 @@ impl Host {
         };
         audio.start(&engine);
 
-        let onboarding_store = store.clone();
-        let onboarding_dismissed = onboarding_store.get_setting(ONBOARDING_DONE_KEY).await.ok().flatten().is_some();
-
         let host = Self {
             input_modality,
             cover_art,
@@ -338,26 +303,21 @@ impl Host {
             engine,
             audio,
             _ticker: ticker,
-            files,
             store: store.clone(),
             runtime: runtime.clone(),
-            folders,
             server,
             offline,
-            matches,
             loader,
             viewport_width: 1100.0,
             search: String::new(),
             server_address: String::new(),
             sign_in: Rc::new(RefCell::new(ServerSignInInput { uses_browser_session: platform::SAME_ORIGIN, ..Default::default() })),
             sign_in_abort: Rc::new(RefCell::new(None)),
-            onboarding_dismissed,
             notifications_open: false,
             reorder: false,
             selected: HashSet::new(),
             sync_input: None,
             sync_track: None,
-            sync_tags: beatseam_core::lyrics::Tags::default(),
             details: Rc::new(RefCell::new(HashMap::new())),
             details_fill_started: false,
             last_details_ms: 0,
@@ -366,17 +326,13 @@ impl Host {
             covers,
             covers_wanted: RefCell::default(),
             covers_requested: HashSet::new(),
-            scanning,
             remote: Rc::new(RefCell::new(Vec::new())),
             last_remote_ms: 0,
-            is_adding_folder: false,
             continue_error: None,
             pending_open_url: None,
             player_errors,
             pending_sync_open: None,
             discord: DiscordStatus::default(),
-            raw_load: Rc::default(),
-            raw_save: Rc::default(),
             #[cfg(not(target_os = "android"))]
             media: None,
         };
@@ -460,15 +416,10 @@ impl Host {
         })
     }
 
+    /// Without a server there is nothing to play, so a signed-out app asks for one. (The web app is only ever used
+    /// signed in.)
     fn show_onboarding(&self) -> bool {
-        if self.onboarding_dismissed {
-            return false;
-        }
-        if self.server.borrow().as_ref().is_some_and(|m| m.is_active()) {
-            return false;
-        }
-        // The web app is only ever used signed in.
-        !platform::SAME_ORIGIN && self.folders.is_empty()
+        !platform::SAME_ORIGIN && !self.server.borrow().as_ref().is_some_and(|m| m.is_active())
     }
 
     fn mode(&self) -> Option<HostServer> {
@@ -480,7 +431,6 @@ impl Host {
         let store = self.store.clone();
         let details = self.details.clone();
         let offline = self.offline.clone();
-        let matches = self.matches.clone();
         let cover_art = self.cover_art.clone();
         self.spawn(async move {
             let ids = match ids {
@@ -500,7 +450,7 @@ impl Host {
                     entry.metadata = metadata.or_else(|| entry.metadata.take());
                     entry.cover_art_uri = cover.or_else(|| entry.cover_art_uri.take());
                     entry.has_lyrics = entry.has_lyrics || has_lyrics;
-                    entry.offline_available = offline.is_available(id) || matches.contains(id);
+                    entry.offline_available = offline.is_available(id);
                 }
                 if i % 8 == 7 {
                     beatseam_core::tasks::yield_now().await;
@@ -536,11 +486,9 @@ impl Host {
             map.entry(current.clone()).or_default().lyrics_loading = true;
         }
         let loader = self.loader.clone();
-        let store = self.store.clone();
         let details = self.details.clone();
         self.spawn(async move {
-            let scopes = store.get_lyrics_scopes().await.unwrap_or_default();
-            let lyrics = loader.load_assigned_lyrics(&scopes, &current).await.ok().flatten();
+            let lyrics = loader.load_assigned_lyrics(&[], &current).await.ok().flatten();
             let mut map = details.borrow_mut();
             let entry = map.entry(current).or_default();
             entry.lyrics_loading = false;
@@ -651,44 +599,9 @@ impl Host {
         }
     }
 
-    /// Reads the open playlist's own file for the raw editor.
-    fn load_raw_playlist(&mut self) {
-        let open = self.app.store().read(|s| match &s.navigation.screen {
-            ScreenState::Playlist(c) => Some((c.root.id.clone(), c.playlist.clone())),
-            ScreenState::Library => None,
-        });
-        let Some((root_id, playlist)) = open else { return };
-        let files = self.files.clone();
-        let slot = self.raw_load.clone();
-        self.spawn(async move {
-            let loaded = async {
-                let file = find_playlist_file(&*files, &root_id, &playlist).await.map_err(|e| e.to_string())?;
-                let text = files.read_file_text(&file, Default::default()).await.map_err(|e| e.to_string())?;
-                // Saving would write the replacement characters over whatever was really there.
-                if text.contains('\u{fffd}') {
-                    return Err("This file isn't UTF-8 text, so it can't be edited here without damaging it.".to_owned());
-                }
-                Ok(RawPlaylist {
-                    crlf: text.contains("\r\n"),
-                    text: text.replace("\r\n", "\n"),
-                    root_id,
-                    playlist_id: playlist.id.clone(),
-                    relative_path: file.relative_path,
-                    name: playlist.name.clone(),
-                })
-            }
-            .await;
-            *slot.borrow_mut() = Some(loaded);
-        });
-    }
-
-    /// Lists the server's lyrics files for the current track. A local library's view asks for a file itself, so
-    /// getting here without a server means it had no dialog to ask with.
+    /// Lists the server's lyrics files for the current track.
     fn open_lyrics_picker(&mut self) {
-        let Some(mode) = self.mode().filter(|mode| mode.is_active()) else {
-            self.app.add_error("Lyrics picker", Some("Choose a lyrics file from the file dialog."));
-            return;
-        };
+        let Some(mode) = self.mode().filter(|mode| mode.is_active()) else { return };
         let Some(track) = self.player.get_state().current_file_id else { return };
         *self.picker.borrow_mut() = Some(LyricsPickerInput { track_file_id: track.clone(), ..Default::default() });
         let (picker, app) = (self.picker.clone(), self.app.clone());
@@ -744,17 +657,15 @@ impl Host {
     fn open_lyrics_editor(&mut self) {
         let Some(current) = self.player.get_state().current_file_id else { return };
         let loader = self.loader.clone();
-        let store = self.store.clone();
         let app = self.app.clone();
         let details = self.details.clone();
         // The editor's input lands through a shared slot the pump drains (the spawn runs on the local executor).
-        let slot: Rc<RefCell<Option<(String, LyricsSyncInput, beatseam_core::lyrics::Tags)>>> = Rc::new(RefCell::new(None));
+        let slot: Rc<RefCell<Option<(String, LyricsSyncInput)>>> = Rc::new(RefCell::new(None));
         let slot2 = slot.clone();
         let player = self.player.clone();
         let modality = self.input_modality;
         self.spawn(async move {
-            let scopes = store.get_lyrics_scopes().await.unwrap_or_default();
-            match loader.load_assigned_lyrics(&scopes, &current).await {
+            match loader.load_assigned_lyrics(&[], &current).await {
                 Ok(Some(parsed)) => {
                     let state = player.get_state();
                     *slot2.borrow_mut() = Some((
@@ -770,7 +681,6 @@ impl Host {
                             edge_preview: None,
                             pressed_edge: None,
                         },
-                        parsed.tags,
                     ));
                 }
                 _ => {
@@ -788,7 +698,7 @@ impl UiHost for Host {
         let live = self.player.get_state();
         let mut tracks = std::mem::take(&mut *self.details.borrow_mut());
         for (id, details) in tracks.iter_mut() {
-            details.offline_available = self.offline.is_available(id) || self.matches.contains(id);
+            details.offline_available = self.offline.is_available(id);
         }
         let extras = AppExtras {
             now_ms: self.runtime.now_ms() as f64,
@@ -798,8 +708,6 @@ impl UiHost for Host {
             settled_next_file_id: None,
             remote_playback: self.remote.borrow().clone(),
             server_status: self.server.borrow().as_ref().map(|m| m.get_status()),
-            scanning_root_ids: self.scanning.borrow().clone(),
-            is_adding_folder: self.is_adding_folder,
             continue_error: self.continue_error.clone(),
             lyrics_error: None,
         };
@@ -882,10 +790,9 @@ impl UiHost for Host {
         self.update_media_controls(current);
 
         let drained = self.pending_sync_open.as_ref().and_then(|slot| slot.borrow_mut().take());
-        if let Some((track, input, tags)) = drained {
+        if let Some((track, input)) = drained {
             self.sync_track = Some(track);
             self.sync_input = Some(input);
-            self.sync_tags = tags;
             self.pending_sync_open = None;
         }
 
@@ -936,82 +843,8 @@ impl UiHost for Host {
         self.pending_open_url.take()
     }
 
-    fn add_folder_path(&mut self, path: PathBuf) {
-        self.is_adding_folder = true;
-        match self.folders.add(&path, RootKind::Library) {
-            Ok(_) => {
-                let app = self.app.clone();
-                self.spawn(async move {
-                    let _ = app.refresh_library(false).await;
-                });
-            }
-            Err(e) => self.app.add_error("Couldn't add that folder", Some(&e)),
-        }
-        self.is_adding_folder = false;
-    }
-
-    fn add_lyrics_folder_path(&mut self, path: PathBuf) {
-        match self.folders.add(&path, RootKind::Lyrics) {
-            Ok(root) => {
-                let store = self.store.clone();
-                let app = self.app.clone();
-                let root_id = root.id.clone();
-                self.spawn(async move {
-                    let _ = store.add_lyrics_scope(beatseam_core::library_store::LyricsScope { root_id, relative_path: String::new() }).await;
-                    let _ = app.refresh_library(false).await;
-                });
-            }
-            Err(e) => self.app.add_error("Couldn't add that lyrics folder", Some(&e)),
-        }
-    }
-
-    fn pick_lyrics_file_path(&mut self, path: PathBuf) {
-        let Some(current) = self.player.get_state().current_file_id else { return };
-        let Some((root_id, relative)) = self.root_and_relative(&path) else {
-            self.app.add_error("Lyrics file", Some("that file isn't inside a library folder"));
-            return;
-        };
-        let file_id = format!("{root_id}:{relative}");
-        let store = self.store.clone();
-        let details = self.details.clone();
-        self.lyrics_requested.borrow_mut().remove(&current);
-        self.spawn(async move {
-            let _ = store.put_lyrics_assignment(&current, Some(file_id)).await;
-            let mut map = details.borrow_mut();
-            let entry = map.entry(current).or_default();
-            entry.has_lyrics = true;
-            entry.lyrics = None;
-            entry.lyrics_loading = false;
-        });
-    }
-
-    fn create_playlist_folder(&mut self, root_id: String, path: PathBuf) {
-        let Some((_root_path, relative)) = self.relative_to_roots(&path) else {
-            self.app.add_error("Create playlist", Some("that folder isn't inside this library"));
-            return;
-        };
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Playlist".to_owned());
-        let files = self.files.clone();
-        let app = self.app.clone();
-        self.spawn(async move {
-            match find_playlist_candidate_tracks(&*files, &root_id, &relative, &LoftyTagReader).await {
-                Ok(candidates) => match write_playlist_file(&*files, &root_id, &relative, &name, &candidates).await {
-                    Ok(_) => {
-                        let _ = app.refresh_library(false).await;
-                    }
-                    Err(e) => app.add_error("Create playlist", Some(&e.to_string())),
-                },
-                Err(e) => app.add_error("Create playlist", Some(&e.to_string())),
-            }
-        });
-    }
-
     fn report_error(&mut self, title: &str, message: &str) {
         self.app.add_error(title, Some(message));
-    }
-
-    fn user_playlists_active(&self) -> bool {
-        self.mode().is_some_and(|m| m.is_active())
     }
 
     fn create_user_playlist(&mut self, name: String) {
@@ -1032,46 +865,6 @@ impl UiHost for Host {
         let app = self.app.clone();
         self.spawn(async move {
             app.rename_open_user_playlist(&name).await;
-        });
-    }
-
-    fn take_raw_playlist(&mut self) -> Option<Result<RawPlaylist, String>> {
-        self.raw_load.borrow_mut().take()
-    }
-
-    fn take_raw_save(&mut self) -> Option<Result<(), String>> {
-        self.raw_save.borrow_mut().take()
-    }
-
-    fn save_raw_playlist(&mut self, playlist: RawPlaylist) {
-        let files = self.files.clone();
-        let app = self.app.clone();
-        let slot = self.raw_save.clone();
-        self.spawn(async move {
-            let text = if playlist.crlf { playlist.text.replace('\n', "\r\n") } else { playlist.text };
-            let result = files.write_file_text(&playlist.root_id, &playlist.relative_path, &text).await.map_err(|e| e.to_string());
-            let saved = result.is_ok();
-            *slot.borrow_mut() = Some(result);
-            if !saved {
-                return;
-            }
-            let _ = app.rescan_root(&playlist.root_id).await;
-            // A rescan leaves the open screen as it was, so the playlist is opened again from what it found.
-            let id = playlist.playlist_id;
-            let root_id = playlist.root_id;
-            let found = app.store().read(|s| {
-                let ScreenState::Playlist(open) = &s.navigation.screen else { return None };
-                let root = s.library.roots_with_library().into_iter().find(|r| r.root.id == root_id)?;
-                let record = root.playlists.iter().find(|p| p.id == id && open.playlist.id == id)?.clone();
-                Some((root.root.clone(), record))
-            });
-            let Some((root, record)) = found else { return };
-            let tracks = app
-                .store()
-                .read(|s| s.library.roots_with_library().iter().find(|r| r.root.id == root.id).map(|r| r.tracks_by_id.values().cloned().collect::<Vec<_>>()));
-            if let Some(tracks) = tracks {
-                app.store().dispatch(move |s| s.navigation.playlist_screen_opened(PlaylistContext { root, playlist: record, tracks }));
-            }
         });
     }
 
@@ -1162,26 +955,11 @@ impl UiHost for Host {
             }
 
             // Library
-            Action::AddFolder | Action::AddLyricsFolder | Action::AddLyricsFolderScope => {
-                // Intercepted by the view's file dialog.
-            }
             Action::RescanRoot { root_id } => {
                 let app = self.app.clone();
                 self.spawn(async move {
                     let _ = app.rescan_root(&root_id).await;
                 });
-            }
-            Action::RemoveRoot { root_id } => {
-                self.folders.remove(&root_id);
-                let files = self.files.clone();
-                let app = self.app.clone();
-                self.spawn(async move {
-                    let _ = files.revoke_root(&root_id).await;
-                    let _ = app.refresh_library(false).await;
-                });
-            }
-            Action::StartCreatePlaylist { .. } => {
-                // Intercepted by the view's folder dialog.
             }
             Action::OpenUnplaylisted { root_id } => {
                 let callbacks = self.callbacks();
@@ -1216,14 +994,8 @@ impl UiHost for Host {
                     self.continue_error = Some("That device's playback is no longer available.".into());
                 }
             }
-            Action::RemoveLyricsScope { root_id, relative_path } => {
-                let store = self.store.clone();
-                let app = self.app.clone();
-                self.spawn(async move {
-                    let _ = store.remove_lyrics_scope(&root_id, &relative_path).await;
-                    let _ = app.refresh_library(false).await;
-                });
-            }
+            // The views ask for the name and call `create_user_playlist`.
+            Action::StartCreatePlaylist { .. } => {}
 
             // Playlist screen
             Action::ToggleReorderMode => {
@@ -1246,7 +1018,6 @@ impl UiHost for Host {
                     app.remove_open_playlist_tracks(&ids, &callbacks).await;
                 });
             }
-            Action::EditRawPlaylist => self.load_raw_playlist(),
             // The view asks for the name and calls `rename_playlist`.
             Action::RenamePlaylist => {}
             Action::DeletePlaylist => {
@@ -1368,14 +1139,6 @@ impl UiHost for Host {
                 self.sign_in.borrow_mut().phase = SignInPhase::Idle;
                 self.sign_in.borrow_mut().pending_code = None;
             }
-            Action::UseLocalFolders => {
-                self.onboarding_dismissed = true;
-                let store = self.store.clone();
-                self.spawn(async move {
-                    let _ = store.put_setting(ONBOARDING_DONE_KEY, "1").await;
-                });
-            }
-
             // Lyrics sync editor
             Action::SyncMark => self.sync_mark(),
             Action::SyncBack => self.sync_back(),
@@ -1575,85 +1338,29 @@ impl Host {
 
     fn sync_save(&mut self) {
         let (Some(input), Some(track)) = (self.sync_input.clone(), self.sync_track.clone()) else { return };
-        let entries = input.entries.clone();
-        let tags = std::mem::take(&mut self.sync_tags);
-        if let Some(input) = &mut self.sync_input {
-            input.saving = true;
-        }
-        let loader = self.loader.clone();
-        let store = self.store.clone();
-        let files = self.files.clone();
+        let Some(mode) = self.mode().filter(|mode| mode.is_active()) else { return };
+        // The server keeps the file's tags itself.
+        let lines: Vec<EditedLine> = input.entries.iter().map(|line| EditedLine { time_seconds: line.time_seconds, text: line.text.clone() }).collect();
         let app = self.app.clone();
         let details = self.details.clone();
-        let server = self.mode().filter(|mode| mode.is_active());
         let requested = self.lyrics_requested.clone();
         self.spawn(async move {
-            // The next look at the track loads what was just written.
-            let reload = |details: &mut HashMap<String, TrackDetails>| {
-                if let Some(entry) = details.get_mut(&track) {
-                    entry.lyrics = None;
-                    entry.lyrics_loading = false;
-                }
-                requested.borrow_mut().remove(&track);
-            };
-            // A server's library has its lyrics files on the server, which keeps their tags itself.
-            if let Some(mode) = server {
-                let lines: Vec<EditedLine> = entries.iter().map(|line| EditedLine { time_seconds: line.time_seconds, text: line.text.clone() }).collect();
-                match mode.save(&track, &lines).await {
-                    Ok(()) => reload(&mut details.borrow_mut()),
-                    Err(e) => app.add_error("Save lyrics", Some(&e.to_string())),
-                }
-                return;
-            }
-            let scopes = store.get_lyrics_scopes().await.unwrap_or_default();
-            let resolved = loader.resolve_assigned_lyrics_file(&scopes, &track).await;
-            match resolved {
-                Ok(Some((_file_id, file))) => {
-                    let text = format_lrc(&entries, &tags);
-                    let root_id = file.id.split(':').next().unwrap_or_default().to_owned();
-                    match files.write_file_text(&root_id, &file.relative_path, &text).await {
-                        Ok(()) => reload(&mut details.borrow_mut()),
-                        Err(e) => app.add_error("Save lyrics", Some(&e.to_string())),
+            match mode.save(&track, &lines).await {
+                Ok(()) => {
+                    // The next look at the track loads what was just written.
+                    if let Some(entry) = details.borrow_mut().get_mut(&track) {
+                        entry.lyrics = None;
+                        entry.lyrics_loading = false;
                     }
+                    requested.borrow_mut().remove(&track);
                 }
-                _ => app.add_error("Save lyrics", Some("No lyrics file is assigned to this track yet.")),
+                Err(e) => app.add_error("Save lyrics", Some(&e.to_string())),
             }
         });
         // The sync overlay closes on save (the TS screen finishes back on Now Playing); clearing here keeps the
         // model in sync even though the write itself lands on the executor.
         self.sync_input = None;
         self.sync_track = None;
-    }
-
-    /// `(granted root id, root-relative path)` for a picked absolute path, by longest persisted-root prefix.
-    fn root_and_relative(&self, path: &Path) -> Option<(String, String)> {
-        let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-        let clean = PathBuf::from(canonical.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
-        let mut best: Option<(String, String)> = None;
-        for (id, root) in self.folders.entries() {
-            let root_clean = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
-            let root_clean = PathBuf::from(root_clean.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
-            if let Ok(relative) = clean.strip_prefix(&root_clean) {
-                let relative = relative.to_string_lossy().replace('\\', "/");
-                if best.as_ref().is_none_or(|(_, r)| relative.len() < r.len()) {
-                    best = Some((id, relative));
-                }
-            }
-        }
-        best
-    }
-
-    fn relative_to_roots(&self, path: &Path) -> Option<(PathBuf, String)> {
-        let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-        let clean = PathBuf::from(canonical.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
-        for (_id, root) in self.folders.entries() {
-            let root_clean = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
-            let root_clean = PathBuf::from(root_clean.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
-            if let Ok(relative) = clean.strip_prefix(&root_clean) {
-                return Some((root_clean, relative.to_string_lossy().replace('\\', "/")));
-            }
-        }
-        None
     }
 }
 

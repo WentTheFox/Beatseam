@@ -10,8 +10,7 @@ use std::sync::Arc;
 use beatseam_core::audio_engine::AudioEngine;
 use beatseam_core::file_access::{FileAccess, FileAccessError, GrantedRoot, RootKind};
 use beatseam_core::library_scan::{LibraryError, LoadRootLibraryOptions, load_root_library};
-use beatseam_core::library_store::{LibraryStore, LyricsScope, PlaybackState, PlaylistRecord, TrackRecord};
-use beatseam_core::lyrics::{LYRICS_MATCHED_COUNT_SETTING_KEY, LyricsLoader};
+use beatseam_core::library_store::{LibraryStore, PlaybackState, PlaylistRecord, TrackRecord};
 use beatseam_core::playback::{PlaylistOptions, PlaylistPlayer};
 use beatseam_core::tasks::Runtime;
 use futures_util::future::join_all;
@@ -36,34 +35,15 @@ pub const POSITION_PERSIST_INTERVAL_MS: u64 = 5000;
 /// one write, short enough that a quick tap still saves within a beat.
 pub const RAPID_PLAYBACK_PATCH_DEBOUNCE_MS: u64 = 400;
 
-/// Callbacks of the background lyrics-match pass.
-#[derive(Clone)]
-pub struct LyricsMatchCallbacks {
-    /// Matched-so-far count, after each track.
-    pub on_progress: Rc<dyn Fn(usize)>,
-    /// A processed track turned out to have no match.
-    pub on_anomaly: Rc<dyn Fn()>,
-    /// The final matched count, once the whole pass is done.
-    pub on_settled: Rc<dyn Fn(usize)>,
-}
-
 /// The background passes a refresh starts. Composed once per app from the concrete services (the scan coordinator, the queued
-/// metadata and lyrics passes, the server connection); a fake in tests records what was asked of it.
+/// the server connection); a fake in tests records what was asked of it.
 pub trait LibraryJobs {
-    /// Scans one root's folders, sharing the work with any scan of it already running.
-    fn scan_root(&self, root_id: &str, display_name: &str) -> impl std::future::Future<Output = Result<(), LibraryError>>;
     /// Fire-and-forget: self-heals installs from before removing a root cleaned up after itself, never awaited, so a large
     /// orphaned-data scan can't delay the rest of a refresh or the restoring screen.
     fn prune_orphans(&self, granted_root_ids: Vec<String>);
-    /// Fire-and-forget, idle-chunked: auto-assigns any track without a lyrics match (a manual override is never overwritten).
-    fn match_lyrics(&self, scopes: Vec<LyricsScope>, tracks: Vec<TrackRecord>, callbacks: LyricsMatchCallbacks, priority_file_ids: Rc<dyn Fn() -> Vec<String>>);
-    /// Fire-and-forget: fills in real titles/artists as it goes instead of blocking the library screen on reading every file's tag
-    /// bytes. Cheap to repeat - fresh tracks are skipped.
-    fn scan_metadata(&self, tracks: Vec<TrackRecord>, priority_file_ids: Rc<dyn Fn() -> Vec<String>>);
     /// Checks in with the server. `Some(changed)` once it did, `None` when there is no server connection at all.
     fn sync_server(&self) -> impl std::future::Future<Output = Option<bool>>;
-    /// Every track under `root_id` that no playlist references (a server library answers from the store; a folder library walks
-    /// the root, persisting the tracks it discovers, and queues their metadata read).
+    /// Every track under `root_id` that no playlist references (answered from the store).
     fn find_unplaylisted(&self, root_id: &str, root_display_name: &str) -> impl std::future::Future<Output = Result<Vec<TrackRecord>, String>>;
 
     /// Whether the person's own playlists (server mode) can be edited.
@@ -106,9 +86,6 @@ pub struct AppConfig<F, BF, S, E: AudioEngine + 'static, R: Runtime + 'static, J
     pub runtime: Arc<R>,
     /// Whether the library currently comes from a server.
     pub server_active: Rc<dyn Fn() -> bool>,
-    /// Roots that refresh always rescans, not just when their cache is empty (the self-hosted server's: its files change on disk
-    /// with no app interaction).
-    pub always_rescan_root: Rc<dyn Fn(&str) -> bool>,
     /// Tells the server what this device is playing (called after each persisted playback write; no-op when signed out).
     pub on_playback_persisted: Option<Rc<dyn Fn(&PlaybackState)>>,
     /// Queues an account-wide setting change for the server (`setting.set`), called for each synced key written while signed in.
@@ -117,7 +94,6 @@ pub struct AppConfig<F, BF, S, E: AudioEngine + 'static, R: Runtime + 'static, J
 
 pub(crate) struct Inner<F, BF, S, E: AudioEngine + 'static, R: Runtime + 'static, J> {
     pub(crate) config: AppConfig<F, BF, S, E, R, J>,
-    pub(crate) lyrics: LyricsLoader<BF, S>,
     /// Makes notification ids unique within a session.
     pub(crate) id_counter: Cell<u64>,
     pub(crate) notification_actions: crate::notifications::NotificationActions,
@@ -147,11 +123,6 @@ where
     J: LibraryJobs + 'static,
 {
     pub fn new(config: AppConfig<F, BF, S, E, R, J>) -> Self {
-        // The lyrics loader only uses its clock for its scan-cache TTL, so a plain wall clock is enough here - and it
-        // keeps `App` usable with single-threaded runtimes (the CLI's), whose `now_ms` can't be captured in the
-        // `Send + Sync` closure the loader requires.
-        let started = web_time::Instant::now();
-        let lyrics = LyricsLoader::new(config.background_file_access.clone(), config.library_store.clone(), move || started.elapsed().as_millis() as u64);
         // Mirror the player's coarse state into the store - only when it actually changed, so the ~5 Hz position ticks never touch it.
         let store = config.store.clone();
         config.live.subscribe(move |state| {
@@ -164,7 +135,7 @@ where
                 });
             }
         });
-        Self { inner: Rc::new(Inner { config, lyrics, id_counter: Cell::new(0), notification_actions: Default::default(), write_epoch: Cell::new(0) }) }
+        Self { inner: Rc::new(Inner { config, id_counter: Cell::new(0), notification_actions: Default::default(), write_epoch: Cell::new(0) }) }
     }
 
     /// The callbacks behind notification rows' secondary actions.
@@ -297,8 +268,8 @@ where
     /// library loads in the background ([`refresh_library`](Self::refresh_library)). `stored` is the persisted playback state,
     /// fetched at launch (the same fetch the player's initial-volume gate waits on - one fetch, not two racing each other).
     ///
-    /// Startup-latency rule: this may only block on the last-played root/playlist and the current track's lyrics assignment. Every
-    /// other root, library-wide lyrics matching and metadata scanning stays background work that live-merges in afterward - don't
+    /// Startup-latency rule: this may only block on the last-played root/playlist and nothing more. Every
+    /// other root stays background work that live-merges in afterward - don't
     /// add to what this awaits.
     ///
     /// Races it guards: `user_took_over` (see [`RestoreState`](crate::RestoreState)) and `is_cancelled`, re-checked after each
@@ -325,9 +296,9 @@ where
     async fn run_restore(&self, stored: Option<PlaybackState>, is_cancelled: &Rc<dyn Fn() -> bool>) -> Result<(), String> {
         let cfg = self.cfg();
         self.step(RestoringStep::ListingFolders);
-        // In server mode the cached library is all this needs - the sign-in was read from local storage only, never the network, so a
-        // server being down or slow cannot hold up startup.
-        let load_options = LoadRootLibraryOptions { scan_if_empty: !(cfg.server_active)() };
+        // The cached library is all this needs - the sign-in was read from local storage only, never the network, so a server being
+        // down or slow cannot hold up startup.
+        let load_options = LoadRootLibraryOptions { scan_if_empty: false };
         self.step(RestoringStep::RestoringPlayback);
         if is_cancelled() {
             return Ok(());
@@ -361,9 +332,6 @@ where
             }
             if let Some(target_root) = target_root {
                 self.step(RestoringStep::ScanningLibrary);
-                // The background file access, not the interactive one: no user gesture backs this automatic startup path, so a lapsed
-                // browser grant can't be re-requested. A permission-pending root just fails to resume this session (same as a
-                // not-found playlist/track) rather than aborting the rest of the restore.
                 let (playlists, tracks_by_id) = self.load_root_tolerating_pending(&target_root, load_options).await?;
                 if is_cancelled() {
                     return Ok(());
@@ -372,78 +340,53 @@ where
                 let track = playlist.as_ref().and_then(|_| tracks_by_id.get(&track_id)).cloned();
 
                 // The person already took a manual playback action while everything above was in flight - applying this now would
-                // silently stomp their choice. Bails out of resuming a playable screen only; the refresh below (every other root,
-                // lyrics auto-match, metadata) is unaffected and still runs.
-                if let (Some(playlist), Some(track), false) = (playlist, track, self.took_over()) {
-                    let scopes = cfg.library_store.get_lyrics_scopes().await.map_err(message)?;
+                // silently stomp their choice. Bails out of resuming a playable screen only; the refresh below is unaffected and still runs.
+                if let (Some(playlist), Some(_), false) = (playlist, track, self.took_over()) {
+                    let playing = PlaylistContext { root: target_root.clone(), playlist: playlist.clone(), tracks: tracks_by_id.values().cloned().collect() };
+                    // Before the player loads it: the player resolves tracks through the playing context, possibly synchronously from
+                    // its first decode.
+                    let ctx = playing.clone();
+                    cfg.store.dispatch(move |s| s.navigation.playing_context_set(Some(ctx)));
+                    cfg.player.set_shuffle(stored.shuffle_enabled);
+                    cfg.player.set_loop_mode(stored.loop_mode);
+                    self.step(RestoringStep::LoadingPlaylist);
+                    // Loading (unlike a play request) decodes without starting playback. Not awaited: decoding (real file I/O +
+                    // codec work) isn't needed to show the restored screen, only to play/seek it - the ticker picks up the loading
+                    // to paused transition as it completes, like any other track load.
+                    let load = {
+                        let this = self.clone();
+                        let (ids, start, options) = (
+                            playlist.track_file_ids.clone(),
+                            track_id.clone(),
+                            PlaylistOptions { playlist_id: Some(playlist.id.clone()), shuffle_order: stored.shuffle_order.clone() },
+                        );
+                        let (cancelled, position) = (is_cancelled.clone(), stored.position_seconds);
+                        async move {
+                            this.cfg().player.load_playlist(ids, Some(&start), options).await;
+                            // One more recheck: the decode can take real time - if the person acted during it, the player's own play
+                            // token already kept the audio correct, but this must not overwrite the UI back to this stale restore's state.
+                            if cancelled() || this.took_over() {
+                                return;
+                            }
+                            if position > 0.0 {
+                                this.cfg().player.seek(position);
+                            }
+                            this.publish_live();
+                        }
+                    };
+                    self.spawn(load);
+
+                    let opened = self.resolve_opened_playlist(stored, &roots, &target_root, &playlist, &tracks_by_id, load_options, is_cancelled).await?;
                     if is_cancelled() {
                         return Ok(());
                     }
-                    let (known, loaded_scopes) = (!scopes.is_empty(), scopes.clone());
-                    cfg.store.dispatch(move |s| {
-                        s.library.lyrics_scopes_loaded(loaded_scopes);
-                        s.restore.lyrics_scopes_known(known);
-                    });
-                    if known {
-                        self.step(RestoringStep::ScanningLyrics);
-                        let track_name = track.relative_path.rsplit('/').next().unwrap_or(&track.relative_path).to_owned();
-                        // No user gesture backs this call either: a lapsed grant skips resolving this track's lyrics assignment this
-                        // run (the loader reports that as success) rather than aborting the rest of the restore.
-                        self.inner.lyrics.ensure_lyrics_assignment(&scopes, &track.file_id, &track_name).await.map_err(message)?;
-                        if is_cancelled() {
-                            return Ok(());
-                        }
-                    }
-
-                    // Re-checked here, not just above - the lyrics await is a real gap where the person's own action could land.
-                    if !self.took_over() {
-                        let playing =
-                            PlaylistContext { root: target_root.clone(), playlist: playlist.clone(), tracks: tracks_by_id.values().cloned().collect() };
-                        // Before the player loads it: the player resolves tracks through the playing context, possibly synchronously from
-                        // its first decode.
-                        let ctx = playing.clone();
-                        cfg.store.dispatch(move |s| s.navigation.playing_context_set(Some(ctx)));
-                        cfg.player.set_shuffle(stored.shuffle_enabled);
-                        cfg.player.set_loop_mode(stored.loop_mode);
-                        self.step(RestoringStep::LoadingPlaylist);
-                        // Loading (unlike a play request) decodes without starting playback. Not awaited: decoding (real file I/O +
-                        // codec work) isn't needed to show the restored screen, only to play/seek it - the ticker picks up the loading
-                        // to paused transition as it completes, like any other track load.
-                        let load = {
-                            let this = self.clone();
-                            let (ids, start, options) = (
-                                playlist.track_file_ids.clone(),
-                                track_id.clone(),
-                                PlaylistOptions { playlist_id: Some(playlist.id.clone()), shuffle_order: stored.shuffle_order.clone() },
-                            );
-                            let (cancelled, position) = (is_cancelled.clone(), stored.position_seconds);
-                            async move {
-                                this.cfg().player.load_playlist(ids, Some(&start), options).await;
-                                // One more recheck: the decode can take real time - if the person acted during it, the player's own play
-                                // token already kept the audio correct, but this must not overwrite the UI back to this stale restore's state.
-                                if cancelled() || this.took_over() {
-                                    return;
-                                }
-                                if position > 0.0 {
-                                    this.cfg().player.seek(position);
-                                }
-                                this.publish_live();
-                            }
-                        };
-                        self.spawn(load);
-
-                        let opened = self.resolve_opened_playlist(stored, &roots, &target_root, &playlist, &tracks_by_id, load_options, is_cancelled).await?;
-                        if is_cancelled() {
-                            return Ok(());
-                        }
-                        let now_playing_open = stored.now_playing_open;
-                        cfg.store.dispatch(move |s| s.navigation.playback_restored(opened, now_playing_open, playing));
-                    }
+                    let now_playing_open = stored.now_playing_open;
+                    cfg.store.dispatch(move |s| s.navigation.playback_restored(opened, now_playing_open, playing));
                 }
             }
         }
 
-        // Fire-and-forget: every other root, the full-library lyrics auto-match and metadata, now that they're off the critical path.
+        // Fire-and-forget: every other root, now that they're off the critical path.
         let this = self.clone();
         self.spawn(async move {
             if let Err(error) = this.refresh_library(true).await {
@@ -521,17 +464,12 @@ where
 
     // ---------------------------------------------------------------- refreshing the library
 
-    /// (Re)loads everything derived from the granted roots: lists the roots, scans/loads each library root, loads lyrics scopes, then
-    /// kicks off the background lyrics-match and metadata passes and reconciles the playing playlist. Resolves with the loaded roots as
-    /// soon as they're in the store; the lyrics/metadata passes are fire-and-forget. Fails only if the roots can't be listed at all -
-    /// one bad root just reports its own error and drops out, leaving the rest of the library visible.
-    ///
-    /// Uses the background file access throughout: this runs automatically (on launch, after restore) with no user gesture behind it,
-    /// so it must never trigger a permission prompt. `sync_server`: in server mode, check in with the server afterwards (the sync
-    /// itself passes `false` so it doesn't loop).
+    /// (Re)loads everything derived from the library: lists the roots, loads each one from the store and reconciles the playing
+    /// playlist. Fails only if the roots can't be listed at all - one bad root just reports its own error and drops out, leaving the
+    /// rest of the library visible. `sync_server`: check in with the server afterwards (the sync itself passes `false` so it doesn't
+    /// loop).
     pub async fn refresh_library(&self, sync_server: bool) -> Result<Vec<RootWithLibrary>, String> {
         let cfg = self.cfg();
-        let server_active = (cfg.server_active)();
         self.step(RestoringStep::ListingFolders);
         let roots = match cfg.file_access.list_granted_roots().await {
             Ok(roots) => roots,
@@ -550,85 +488,14 @@ where
         }
 
         self.step(RestoringStep::ScanningLibrary);
-        // Each root is isolated - one bad root (a moved/deleted folder, a native file-access error) used to reject the whole load and
-        // blank the ENTIRE library on every refresh until the bad root was removed.
-        let loaded = join_all(roots.iter().filter(|r| r.kind == RootKind::Library).map(|root| self.load_one_root(root.clone(), server_active))).await;
+        // Each root is isolated, so one bad root doesn't blank the whole library.
+        let loaded = join_all(roots.iter().filter(|r| r.kind == RootKind::Library).map(|root| self.load_one_root(root.clone()))).await;
         let root_data: Vec<LibraryRootData> = loaded.into_iter().flatten().collect();
         let for_state = root_data.clone();
         cfg.store.dispatch(move |s| s.library.library_loaded(for_state));
         let with_library: Vec<RootWithLibrary> = root_data.iter().map(RootWithLibrary::from).collect();
 
-        // A lyrics-kind root can reach the root listing without a gesture of its own (e.g. the self-hosted server exposing one just by
-        // having the volume mounted). Adding a scope is an upsert, so repeating it per refresh is a no-op.
-        for root in roots.iter().filter(|r| r.kind == RootKind::Lyrics) {
-            cfg.library_store.add_lyrics_scope(LyricsScope { root_id: root.id.clone(), relative_path: String::new() }).await.map_err(message)?;
-        }
-
-        // Lyrics scopes are subfolders of an already-granted root, so just walk each configured scope for .lrc files. (Server mode:
-        // the server matches lyrics, and scopes left over from local folders would only point at roots that no longer exist.)
-        let scopes = if server_active { Vec::new() } else { cfg.library_store.get_lyrics_scopes().await.map_err(message)? };
-        let (loaded_scopes, known) = (scopes.clone(), !scopes.is_empty());
-        cfg.store.dispatch(move |s| {
-            s.library.lyrics_scopes_loaded(loaded_scopes);
-            s.restore.lyrics_scopes_known(known);
-        });
-
-        let player = cfg.player.clone();
-        let priority: Rc<dyn Fn() -> Vec<String>> =
-            Rc::new(move || [player.get_state().current_file_id, player.get_next_file_id()].into_iter().flatten().collect());
-        // A missing-track placeholder has no real file to match against - excluded rather than let the scan fail on it.
-        let real_tracks: Vec<TrackRecord> = with_library.iter().flat_map(|r| r.tracks_by_id.values().filter(|t| !t.missing).cloned()).collect();
-
-        // Auto-assign any track without a lyrics match (a manual override is never overwritten). Recomputed on every refresh rather
-        // than cached, since a scope's contents can change between scans.
-        if known {
-            self.step(RestoringStep::ScanningLyrics);
-            // Optimistic starting display: last launch's exact final count, so a library that hasn't changed since (the common case)
-            // never visibly moves; the pass only ticks it down on an anomaly, then snaps to the true count and persists it as next
-            // launch's baseline.
-            let last_known: Option<u32> = cfg
-                .library_store
-                .get_setting(LYRICS_MATCHED_COUNT_SETTING_KEY)
-                .await
-                .map_err(message)?
-                .and_then(|v| v.trim().parse::<f64>().ok())
-                .map(|v| v as u32);
-            cfg.store.dispatch(move |s| s.library.matched_lyrics_count_set(last_known));
-            let (progress_store, anomaly_store, settled_store) = (cfg.store.clone(), cfg.store.clone(), cfg.store.clone());
-            let (persist_store, runtime) = (cfg.library_store.clone(), cfg.runtime.clone());
-            let callbacks = LyricsMatchCallbacks {
-                // Only drives the display for a first-ever run (no baseline to start optimistic from) - otherwise the anomaly and settled
-                // callbacks own it so it doesn't jump down to a small live count and re-climb every launch.
-                on_progress: Rc::new(move |matched| {
-                    if last_known.is_none() {
-                        progress_store.dispatch(move |s| s.library.matched_lyrics_count_set(Some(matched as u32)));
-                    }
-                }),
-                on_anomaly: Rc::new(move || {
-                    if last_known.is_some() {
-                        anomaly_store.dispatch(|s| s.library.matched_lyrics_count_decremented());
-                    }
-                }),
-                on_settled: Rc::new(move |matched| {
-                    settled_store.dispatch(move |s| s.library.matched_lyrics_count_set(Some(matched as u32)));
-                    let store = persist_store.clone();
-                    runtime.spawn(Box::pin(async move {
-                        let _ = store.put_setting(LYRICS_MATCHED_COUNT_SETTING_KEY, &matched.to_string()).await;
-                    }));
-                }),
-            };
-            cfg.jobs.match_lyrics(scopes, real_tracks.clone(), callbacks, priority.clone());
-        } else {
-            cfg.store.dispatch(|s| s.library.matched_lyrics_count_set(None));
-        }
-
-        // Skipped in server mode: the sync already delivered every track's metadata, and this would download each file just to read it.
-        if !server_active {
-            cfg.jobs.scan_metadata(real_tracks, priority);
-        }
-
-        // The now-playing playlist's .m3u8 may have been rescanned (this refresh, a manual rescan, or a sync tool dropping in a file)
-        // since playback started - reconcile the player's running order against the fresh scan (a plain reload would restart
+        // The now-playing playlist may have changed since playback started - reconcile the player's running order against it (a plain reload would restart
         // shuffle/position bookkeeping).
         if let Some(now_playing) = cfg.player.get_current_playlist_id() {
             for entry in &with_library {
@@ -644,7 +511,7 @@ where
         }
 
         // Checked in last and in the background: the cached library above is already on screen.
-        if server_active && sync_server {
+        if (cfg.server_active)() && sync_server {
             let this = self.clone();
             self.spawn(async move {
                 this.sync_server_library().await;
@@ -653,29 +520,16 @@ where
         Ok(with_library)
     }
 
-    async fn load_one_root(&self, root: GrantedRoot, server_active: bool) -> Option<LibraryRootData> {
+    async fn load_one_root(&self, root: GrantedRoot) -> Option<LibraryRootData> {
         let cfg = self.cfg();
         let result: Result<LibraryRootData, LibraryError> = async {
-            let mut playlists = cfg.library_store.list_playlists(&root.id).await?;
-            let mut tracks = cfg.library_store.list_tracks(&root.id).await?;
-            // A root can reach the root listing without ever going through the explicit request-then-scan flow - e.g. a self-hosted
-            // server root just by having a volume mounted. Scan it now instead of silently showing an empty library until the person
-            // clicks Rescan. Some roots (the self-hosted server's) are always rescanned, since their files can change on disk with zero
-            // app interaction and there's no OS permission prompt to worry about triggering outside a gesture. (Server mode never
-            // scans: there are no folders, and the sync fills the store.)
-            if !server_active && ((playlists.is_empty() && tracks.is_empty()) || (cfg.always_rescan_root)(&root.id)) {
-                cfg.jobs.scan_root(&root.id, &root.display_name).await?;
-                playlists = cfg.library_store.list_playlists(&root.id).await?;
-                tracks = cfg.library_store.list_tracks(&root.id).await?;
-            }
+            let playlists = cfg.library_store.list_playlists(&root.id).await?;
+            let tracks = cfg.library_store.list_tracks(&root.id).await?;
             Ok(LibraryRootData { root: root.clone(), playlists, tracks })
         }
         .await;
         match result {
             Ok(data) => Some(data),
-            // A lapsed browser grant can't be re-requested from this non-gesture scan - the root just stays empty until a real click
-            // re-grants it, rather than surfacing the browser's raw permission-error text as if it were a real bug.
-            Err(LibraryError::FileAccess(FileAccessError::PermissionPending { .. })) => None,
             Err(error) => {
                 let text = message(error);
                 cfg.store.dispatch(move |s| s.library.library_error_set(Some(text)));
@@ -684,24 +538,10 @@ where
         }
     }
 
-    /// Reads a folder again from disk, then reloads the library ([`refresh_library`](Self::refresh_library) alone only
-    /// rereads what was stored for a folder it already knows). With a server there are no folders, so this syncs.
-    pub async fn rescan_root(&self, root_id: &str) -> Result<(), String> {
-        let cfg = self.cfg();
-        if (cfg.server_active)() {
-            self.sync_server_library().await;
-            return Ok(());
-        }
-        let name = cfg.store.read(|s| s.library.roots_with_library().into_iter().find(|r| r.root.id == root_id).map(|r| r.root.display_name));
-        match cfg.jobs.scan_root(root_id, name.as_deref().unwrap_or(root_id)).await {
-            Ok(()) => self.refresh_library(false).await.map(drop),
-            Err(LibraryError::Cancelled) => Ok(()),
-            Err(error) => {
-                let text = message(error);
-                cfg.store.dispatch(move |s| s.library.library_error_set(Some(text.clone())));
-                Err("The folder could not be scanned.".to_owned())
-            }
-        }
+    /// The person asked for a library to be read again, which is the server's to do: this checks in with it.
+    pub async fn rescan_root(&self, _root_id: &str) -> Result<(), String> {
+        self.sync_server_library().await;
+        Ok(())
     }
 
     /// Checks in with the server and, if that changed anything, reloads the library from the store so the screens pick it up. Offline

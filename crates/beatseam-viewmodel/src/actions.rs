@@ -166,12 +166,7 @@ pub enum Action {
     },
     ToggleLyricsEnabled,
     // Library
-    AddFolder,
-    AddLyricsFolder,
     RescanRoot {
-        root_id: String,
-    },
-    RemoveRoot {
         root_id: String,
     },
     StartCreatePlaylist {
@@ -188,18 +183,12 @@ pub enum Action {
     ContinueOnDevice {
         device_id: String,
     },
-    RemoveLyricsScope {
-        root_id: String,
-        relative_path: String,
-    },
-    AddLyricsFolderScope,
     // Playlist screen
     ToggleReorderMode,
     ToggleSelectTrack {
         file_id: String,
     },
     RemoveSelectedTracks,
-    EditRawPlaylist,
     RenamePlaylist,
     DeletePlaylist,
     AddPendingTrackToPlaylist {
@@ -260,7 +249,6 @@ pub enum Action {
     OpenApprovalPage {
         url: String,
     },
-    UseLocalFolders,
     CreateFirstAccount {
         url: String,
     },
@@ -316,10 +304,10 @@ mod tests {
 
     #[test]
     fn controls_default_enabled_and_chain() {
-        let c = Control::icon(Icon::Plus, "Add Folder", Action::AddFolder);
+        let c = Control::icon(Icon::Plus, "Settings", Action::OpenSettings);
         assert!(c.enabled);
         let c = c.enabled(false);
         assert!(!c.enabled);
-        assert_eq!(c.label, "Add Folder");
+        assert_eq!(c.label, "Settings");
     }
 }

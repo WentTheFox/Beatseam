@@ -9,7 +9,7 @@ mod transport;
 
 pub use audio::{WebAudio, decode_audio};
 pub use media::SystemMediaControls;
-pub use offline::{NoFiles, NoOfflineBackend};
+pub use offline::NoOfflineBackend;
 pub use store::WebStore;
 pub use transport::FetchTransport;
 

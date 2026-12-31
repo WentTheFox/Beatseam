@@ -7,15 +7,13 @@
 pub enum RestoringStep {
     ListingFolders,
     ScanningLibrary,
-    ScanningLyrics,
     RestoringPlayback,
     LoadingPlaylist,
 }
 
-pub const RESTORING_STEPS: [(RestoringStep, &str); 5] = [
+pub const RESTORING_STEPS: [(RestoringStep, &str); 4] = [
     (RestoringStep::ListingFolders, "Listing folders"),
     (RestoringStep::ScanningLibrary, "Scanning library"),
-    (RestoringStep::ScanningLyrics, "Scanning lyrics"),
     (RestoringStep::RestoringPlayback, "Restoring playback"),
     (RestoringStep::LoadingPlaylist, "Loading playlist"),
 ];
@@ -27,9 +25,6 @@ pub struct RestoreState {
     pub is_restoring: bool,
     pub current_step: Option<RestoringStep>,
     pub completed_steps: Vec<RestoringStep>,
-    /// Whether at least one lyrics scope is configured - the restoring screen only shows "Scanning lyrics" when true, so a person
-    /// with no lyrics folders doesn't see a row that can never complete.
-    pub has_lyrics_scopes: bool,
     /// The person did something that starts/changes playback. The startup restore is a slow chain that can still be in flight
     /// seconds after the screen is interactive; once this is set it must not apply itself, or a person who taps a track early
     /// watches their choice get overwritten with last session's position/track (confirmed on-device on an 858-track library).
@@ -39,7 +34,7 @@ pub struct RestoreState {
 
 impl Default for RestoreState {
     fn default() -> Self {
-        Self { is_restoring: true, current_step: None, completed_steps: Vec::new(), has_lyrics_scopes: false, user_took_over: false }
+        Self { is_restoring: true, current_step: None, completed_steps: Vec::new(), user_took_over: false }
     }
 }
 
@@ -52,10 +47,6 @@ impl RestoreState {
             self.completed_steps.push(current);
         }
         self.current_step = Some(step);
-    }
-
-    pub fn lyrics_scopes_known(&mut self, known: bool) {
-        self.has_lyrics_scopes = known;
     }
 
     pub fn finished(&mut self) {
@@ -94,13 +85,12 @@ mod tests {
         let mut state = RestoreState::default();
         state.took_over();
         state.finished();
-        state.lyrics_scopes_known(true);
-        assert_eq!((state.user_took_over, state.is_restoring, state.has_lyrics_scopes), (true, false, true));
+        assert_eq!((state.user_took_over, state.is_restoring), (true, false));
     }
 
     #[test]
     fn the_steps_keep_the_documented_order_and_wording() {
         let labels: Vec<&str> = RESTORING_STEPS.iter().map(|(_, l)| *l).collect();
-        assert_eq!(labels, ["Listing folders", "Scanning library", "Scanning lyrics", "Restoring playback", "Loading playlist"]);
+        assert_eq!(labels, ["Listing folders", "Scanning library", "Restoring playback", "Loading playlist"]);
     }
 }

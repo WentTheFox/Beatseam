@@ -23,12 +23,12 @@ mod store;
 mod task_notifications;
 mod ticker;
 
-pub use app::{App, AppConfig, LibraryJobs, LyricsMatchCallbacks, POSITION_PERSIST_INTERVAL_MS, RAPID_PLAYBACK_PATCH_DEBOUNCE_MS};
+pub use app::{App, AppConfig, LibraryJobs, POSITION_PERSIST_INTERVAL_MS, RAPID_PLAYBACK_PATCH_DEBOUNCE_MS};
 pub use app_actions::{PlaylistActionCallbacks, ProgressNotification, now_playing_playlist_id, unplaylisted_playlist_id};
 pub use fast_display::{FastDisplay, compute_fast_display};
 pub use library::{LibraryRootData, LibraryState, RootWithLibrary};
 pub use live_playback::LivePlayback;
-pub use navigation::{CreatePlaylistTarget, EditingPlaylistFile, NavigationState, PlaylistContext, ScreenState};
+pub use navigation::{NavigationState, PlaylistContext, ScreenState};
 pub use notifications::{
     NotificationActions, NotificationEntry, NotificationKind, NotificationProgress, NotificationStatus, NotificationsState, ProgressUpsert,
 };

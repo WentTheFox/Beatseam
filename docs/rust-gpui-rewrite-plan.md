@@ -50,6 +50,7 @@ Settled with the maintainer (November 2026):
 | Android UI if GPUI doesn't qualify | **Jetpack Compose + UniFFI**: native Kotlin UI with full TalkBack/IME support, Rust core and audio through UniFFI bindings | Decided by the Phase 0 spike; Compose is the likely outcome given the two rows above |
 | Visual parity strictness | **Tiered**: strict on playback-facing screens (now playing, crossfade art, track lists, mini player), looser on forms (settings, sign-in, dialogs) | Two threshold tiers in the parity suite |
 | Legacy `/api/roots` + `/library` routes | **Dropped**, not ported. Only the current TS web app's composite file access calls them, and it already treats their absence as "no server roots". `fileAccess.server.ts`/`fileAccess.composite.ts` are removed from the TS web app before the Rust server ships, so nothing calls them. | Smaller server port |
+| Local file playback (December 2026) | **Dropped from every Rust-era client** (desktop, Android, web): the library comes from a server. Offline downloads of server tracks stay. The React apps keep it until they are retired. | No folder picking, local scanning or local lyrics files in the new apps. This overrides the mentions of local folders, SAF access and the File System Access API below. The server still scans its own library. Removed from the Rust and Android clients. |
 
 ## Where we are today
 
@@ -590,15 +591,13 @@ Playback streams: a track starts after the first two seconds are decoded, read o
 while it plays. A seek past what has arrived starts a second request there, and the first stops when it reaches it
 (MP3 positions are guessed from the byte offset until then). Not yet: with "Keep played tracks" on the whole file is
 still fetched first.
-In server mode, a file in the person's own folders that is byte for byte a server track (SHA-256) is played from
-there and marked as downloaded. Folders can only be added while signed out.
+Local folders have since been removed (see Decisions), so the folder setup above no longer applies.
 
 ### Phase 4: web
 
 `platform-web`, `beatseam-web-ui` (Leptos) and `apps/web-shell`. Depends on Phase 2a: the
 Rust server serves the web app from the same origin (cookie session, `connectSameOrigin`), so the web build is
-shipped inside the `beatseam-server` image. Browser-picked local folders keep using the File System Access API
-(Chromium only, as today). The web UI ships only once the visual parity suite passes for every fixture state and a
+shipped inside the `beatseam-server` image. The web UI ships only once the visual parity suite passes for every fixture state and a
 screen reader pass (NVDA or VoiceOver) matches today's app.
 
 **Status: first cut, not at parity, not shipped.** `apps/web-shell/build.sh` builds `apps/web-shell/dist`, which
@@ -615,7 +614,7 @@ auto-advance, artwork, settings, and a phone-sized window. Done and still to do:
 - (done) The lyrics sync screen (`beatseam-web-ui/src/lyrics_sync.rs`), by click or keyboard with the desktop app's
   keys. No swipe gestures yet, so a touch screen only has the buttons.
 - (done) Choosing a track's lyrics file from the server's (`lyrics_picker.rs`; the model is in `beatseam-viewmodel`).
-- Browser-picked local folders, offline downloads.
+- Offline downloads.
 - (done) Media Session: play/pause, previous/next and seeking from the system's media controls, shown with title and
   artist (`platform-web/js/media.js`; the command types are shared with the desktop app in `beatseam-core`). No artwork
   yet, and a page that plays through Web Audio alone may not get the browser's own widget.

@@ -15,7 +15,7 @@ pub mod settings;
 pub mod track_list;
 
 pub use app::{AppExtras, AppOptions, AppViewModel, HeaderModel, LyricsMenuModel, PaneState, ScreenModel, build_app, theme_mode};
-pub use library::{AutomaticPlaylistModel, ContinueCardModel, LibraryModel, LyricsScopeModel, PlaylistRowModel, RootSectionModel, build_library};
+pub use library::{AutomaticPlaylistModel, ContinueCardModel, LibraryModel, PlaylistRowModel, RootSectionModel, build_library};
 pub use lyrics_picker::{LyricsCandidateModel, LyricsPickerInput, LyricsPickerModel, build_lyrics_picker};
 pub use lyrics_sync::{EdgeSeekPreview, EdgeZoneModel, LegendItem, LyricsSyncInput, LyricsSyncModel, SyncInputModality, build_lyrics_sync, legend_for};
 pub use mini_player::{MiniPlayerModel, build_mini_player};

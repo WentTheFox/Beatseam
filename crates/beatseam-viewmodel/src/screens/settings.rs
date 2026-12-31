@@ -66,7 +66,6 @@ pub struct SettingsModel {
     pub back: Control,
     pub colors: tokens::Colors,
     pub server_row: Option<SettingsNavRow>,
-    pub server_hint: Option<&'static str>,
     pub theme_title: &'static str,
     pub theme_choices: Vec<SettingsChoice>,
     pub accent_title: &'static str,
@@ -108,7 +107,6 @@ pub fn build_settings(state: &AppState, extras: &AppExtras) -> SettingsModel {
         value: Some(if status.active { format!("Signed in as {}", status.user_name.as_deref().unwrap_or("unknown")) } else { "Not connected".to_owned() }),
         action: Action::OpenServerScreen,
     });
-    let server_active = extras.server_status.as_ref().is_some_and(|s| s.active);
     let crossfade_label = format!("{}s", beatseam_core::js_compat::js_number(settings.crossfade_seconds));
     let theme_title = "Theme";
     let accent_title = "Accent color";
@@ -122,8 +120,6 @@ pub fn build_settings(state: &AppState, extras: &AppExtras) -> SettingsModel {
         back: Control::icon(Icon::Back, "Settings", Action::CloseSettings),
         colors,
         server_row,
-        server_hint: (extras.server_status.is_some() && !server_active)
-            .then_some("Using folders on this device. Connect a server to sync your library, playlists and lyrics."),
         theme_title,
         theme_choices: THEME_LABELS
             .iter()
@@ -238,7 +234,6 @@ mod tests {
         };
         let model = build_settings(&AppState::default(), &extras);
         assert_eq!(model.server_row.as_ref().unwrap().value.as_deref(), Some("Not connected"));
-        assert!(model.server_hint.is_some());
         extras.server_status = Some(ServerStatus {
             active: true,
             url: "https://music.example.com".into(),
@@ -251,7 +246,6 @@ mod tests {
         });
         let model = build_settings(&AppState::default(), &extras);
         assert_eq!(model.server_row.as_ref().unwrap().value.as_deref(), Some("Signed in as fox"));
-        assert!(model.server_hint.is_none());
         let _ = AppSettings::default();
     }
 }

@@ -1,7 +1,6 @@
-//! The library home screen's view model: roots with their playlists/automatic rows, lyrics scopes and the
+//! The library home screen's view model: roots with their playlists/automatic rows and the
 //! "Continue on <device>" cards.
 
-use beatseam_core::library_store::LyricsScope;
 use beatseam_server_mode::{RemotePlayback, is_playing_now};
 
 use crate::actions::{Action, Control, Icon};
@@ -35,23 +34,11 @@ pub struct AutomaticPlaylistModel {
 pub struct RootSectionModel {
     pub root_id: String,
     pub display_name: String,
-    pub removable: bool,
-    pub scanning: bool,
     pub rescan: Control,
     pub create_playlist: Option<Control>,
-    pub remove_root: Option<Control>,
     pub playlists: Vec<PlaylistRowModel>,
     pub no_playlists_message: Option<&'static str>,
     pub automatic: Vec<AutomaticPlaylistModel>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
-pub struct LyricsScopeModel {
-    pub root_id: String,
-    pub relative_path: String,
-    pub label: String,
-    pub remove: Control,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -69,14 +56,10 @@ pub struct ContinueCardModel {
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct LibraryModel {
     pub title: &'static str,
-    pub add_folder: Option<Control>,
-    pub add_folder_busy: bool,
-    pub add_folder_busy_label: &'static str,
     pub is_loading_roots: bool,
     pub loading_message: &'static str,
     pub error: Option<String>,
     pub roots: Vec<RootSectionModel>,
-    pub lyrics_scopes: Vec<LyricsScopeModel>,
     pub continue_elsewhere: Vec<ContinueCardModel>,
     pub continue_error: Option<String>,
 }
@@ -105,7 +88,6 @@ fn floor_seconds_label(seconds: f64) -> String {
 pub fn build_library(state: &beatseam_app::AppState, extras: &AppExtras) -> LibraryModel {
     let library = &state.library;
     let nav = &state.navigation;
-    let server_root_active = extras.server_status.as_ref().is_some_and(|s| s.active);
     let playing_root = nav.playing_context.as_ref().map(|p| p.root.id.clone());
     let playing_playlist_id = nav.playing_context.as_ref().map(|p| p.playlist.id.clone());
     let shuffled = state.playback.coarse.shuffle_enabled;
@@ -116,7 +98,6 @@ pub fn build_library(state: &beatseam_app::AppState, extras: &AppExtras) -> Libr
         .iter()
         .map(|data| {
             let root = &data.root;
-            let scanning = extras.scanning_root_ids.contains(&root.id);
             let mut playlists = Vec::new();
             for playlist in &data.playlists {
                 let is_now_playing =
@@ -153,35 +134,11 @@ pub fn build_library(state: &beatseam_app::AppState, extras: &AppExtras) -> Libr
             RootSectionModel {
                 root_id: root.id.clone(),
                 display_name: root.display_name.clone(),
-                removable: root.removable,
-                scanning,
-                rescan: Control::new(if scanning { "Scanning." } else { "Rescan" }, Some(Icon::Refresh), Action::RescanRoot { root_id: root.id.clone() })
-                    .enabled(!scanning),
+                rescan: Control::new("Rescan", Some(Icon::Refresh), Action::RescanRoot { root_id: root.id.clone() }),
                 create_playlist: Some(Control::new("New Playlist", Some(Icon::PlaylistPlus), Action::StartCreatePlaylist { root_id: root.id.clone() })),
-                remove_root: (root.removable && !server_root_active)
-                    .then(|| Control::new("Remove", Some(Icon::Delete), Action::RemoveRoot { root_id: root.id.clone() })),
                 playlists,
                 no_playlists_message: data.playlists.is_empty().then_some("No playlists found yet."),
                 automatic,
-            }
-        })
-        .collect();
-
-    let lyrics_scopes = library
-        .lyrics_scopes
-        .iter()
-        .map(|scope: &LyricsScope| {
-            let root_name = library.granted_roots.iter().find(|r| r.id == scope.root_id).map(|r| r.display_name.as_str()).unwrap_or(scope.root_id.as_str());
-            let label = if scope.relative_path.is_empty() { root_name.to_owned() } else { format!("{root_name}/{}", scope.relative_path) };
-            LyricsScopeModel {
-                root_id: scope.root_id.clone(),
-                relative_path: scope.relative_path.clone(),
-                label,
-                remove: Control::new(
-                    "Remove",
-                    Some(Icon::Close),
-                    Action::RemoveLyricsScope { root_id: scope.root_id.clone(), relative_path: scope.relative_path.clone() },
-                ),
             }
         })
         .collect();
@@ -210,14 +167,10 @@ pub fn build_library(state: &beatseam_app::AppState, extras: &AppExtras) -> Libr
 
     LibraryModel {
         title: "Beatseam",
-        add_folder: (!server_root_active).then(|| Control::icon(Icon::FolderMusic, "Add Folder", Action::AddFolder).enabled(!extras.is_adding_folder)),
-        add_folder_busy: extras.is_adding_folder,
-        add_folder_busy_label: "Scanning folder.",
         is_loading_roots: library.is_loading_roots,
         loading_message: "Loading your library.",
         error: library.error.clone(),
         roots,
-        lyrics_scopes,
         continue_elsewhere,
         continue_error: extras.continue_error.clone(),
     }
@@ -226,8 +179,8 @@ pub fn build_library(state: &beatseam_app::AppState, extras: &AppExtras) -> Libr
 #[cfg(test)]
 mod tests {
     use beatseam_app::{AppState, LibraryRootData, PlaylistContext};
-    use beatseam_core::file_access::{GrantedRoot, RootKind};
-    use beatseam_core::library_store::{LyricsScope, PlaylistRecord};
+    use beatseam_core::file_access::GrantedRoot;
+    use beatseam_core::library_store::PlaylistRecord;
 
     use super::*;
 
@@ -272,7 +225,6 @@ mod tests {
         state.library.library_loaded(vec![LibraryRootData { root: root("r"), playlists: vec![], tracks: vec![] }]);
         let model = build_library(&state, &AppExtras::default());
         assert_eq!(model.roots[0].no_playlists_message, Some("No playlists found yet."));
-        assert_eq!(model.add_folder.as_ref().map(|c| c.label.as_str()), Some("Add Folder"));
     }
 
     #[test]
@@ -318,15 +270,5 @@ mod tests {
         assert_eq!(card.title, "remote");
         assert!(card.meta.contains("1:23 in") && card.meta.contains("tap to play"));
         assert_eq!(card.action, Action::ContinueOnDevice { device_id: "d1".into() });
-    }
-
-    #[test]
-    fn lyrics_scopes_get_labels_and_remove_actions() {
-        let mut state = AppState::default();
-        state.library.granted_roots_loaded(vec![GrantedRoot { id: "r".into(), display_name: "Music".into(), kind: RootKind::Library, removable: true }]);
-        state.library.lyrics_scopes_loaded(vec![LyricsScope { root_id: "r".into(), relative_path: "Lyrics".into() }]);
-        let model = build_library(&state, &AppExtras::default());
-        assert_eq!(model.lyrics_scopes[0].label, "Music/Lyrics");
-        assert_eq!(model.lyrics_scopes[0].remove.action, Action::RemoveLyricsScope { root_id: "r".into(), relative_path: "Lyrics".into() });
     }
 }
