@@ -1,7 +1,7 @@
 //! Now Playing: crossfade disc art, title/up-next, seek bar, transport controls and the lyrics column.
 
 use beatseam_viewmodel::{AppViewModel, CrossfadeArtModel, Icon, NowPlayingModel};
-use gpui::{AnyElement, Entity, IntoElement, PathBuilder, Point, Role, WeakEntity, canvas, div, fill, point, prelude::*, px, size};
+use gpui::{AnyElement, BorderStyle, Entity, IntoElement, PathBuilder, Point, Role, WeakEntity, canvas, div, fill, point, prelude::*, px, quad, size};
 
 use crate::app_view::{BeatseamAppView, UiHost, button, click_action, icon_button};
 use crate::slider::Slider;
@@ -246,7 +246,8 @@ fn render_crossfade_art(art: &CrossfadeArtModel, palette: &Palette) -> AnyElemen
     let lift_px = if lifted { disc_size * art.tonearm_lift } else { 0.0 };
     let arm_len = disc_size * beatseam_viewmodel::TONEARM_ARM_LENGTH_FRACTION as f32;
     let accent = palette.accent;
-    let groove_alpha = palette.text.alpha(0.10);
+    // The vinyl is black in every theme, so its grooves are always faint white.
+    let groove_alpha: gpui::Rgba = gpui::rgba(0xffffff14);
     let groove_diameters = art.groove_ring_diameters.clone();
     let disc = canvas(
         |_, _, _| (),
@@ -293,6 +294,9 @@ fn render_crossfade_art(art: &CrossfadeArtModel, palette: &Palette) -> AnyElemen
         .into_any_element()
 }
 
+/// Straight segments per wedge of the record.
+const ARC_STEPS: usize = 8;
+
 #[allow(clippy::too_many_arguments)]
 fn paint_disc(
     bounds: gpui::Bounds<gpui::Pixels>,
@@ -307,34 +311,29 @@ fn paint_disc(
 ) {
     let c = bounds.center();
     let r = f32::from(bounds.size.width.min(bounds.size.height)) / 2.0;
-    // Vinyl body: rotating wedge fan so the spin is visible.
-    for i in 0..24 {
-        let a0 = angle + i as f32 * std::f32::consts::TAU / 24.0;
-        let a1 = a0 + std::f32::consts::TAU / 24.0;
+    // Vinyl body: a solid disc with lighter wedges on it so the spin is visible.
+    paint_circle(window, c, r, gpui::rgb(0x111111));
+    // A pixel inside the disc, so its smooth edge is the only outline.
+    let wedge_r = r - 1.0;
+    let wedge = std::f32::consts::TAU / 24.0;
+    for i in (1..24).step_by(2) {
+        let a0 = angle + i as f32 * wedge;
         let mut pb = PathBuilder::fill();
         pb.move_to(c);
-        pb.line_to(point(c.x + px(r * a0.cos()), c.y + px(r * a0.sin())));
-        pb.line_to(point(c.x + px(r * a1.cos()), c.y + px(r * a1.sin())));
+        for step in 0..=ARC_STEPS {
+            let a = a0 + wedge * step as f32 / ARC_STEPS as f32;
+            pb.line_to(point(c.x + px(wedge_r * a.cos()), c.y + px(wedge_r * a.sin())));
+        }
         pb.close();
         if let Ok(path) = pb.build() {
-            let shade = if i % 2 == 0 { gpui::rgb(0x111111) } else { gpui::rgb(0x1c1c1c) };
-            window.paint_path(path, shade);
+            window.paint_path(path, gpui::rgb(0x1c1c1c));
         }
     }
     // Groove rings.
     for diameter in groove_diameters {
         let gr = r * diameter;
-        let mut pb = PathBuilder::stroke(px(1.0));
-        let segments = 48;
-        for i in 0..=segments {
-            let a = i as f32 * std::f32::consts::TAU / segments as f32;
-            let p = point(c.x + px(gr * a.cos()), c.y + px(gr * a.sin()));
-            if i == 0 { pb.move_to(p); } else { pb.line_to(p); }
-        }
-        pb.close();
-        if let Ok(path) = pb.build() {
-            window.paint_path(path, groove);
-        }
+        let bounds = gpui::Bounds::centered_at(c, size(px(gr * 2.0), px(gr * 2.0)));
+        window.paint_quad(quad(bounds, px(gr), gpui::transparent_black(), px(1.0), groove, BorderStyle::Solid));
     }
     // Label.
     let label_r = r * 0.5;
@@ -355,19 +354,10 @@ fn paint_disc(
     paint_circle(window, tip, 2.5, gpui::rgb(0x111827));
 }
 
+/// A quad with fully rounded corners, which is anti-aliased; a path of straight segments shows its corners.
 fn paint_circle(window: &mut gpui::Window, center: Point<gpui::Pixels>, radius: f32, color: gpui::Rgba) {
-    let mut pb = PathBuilder::fill();
-    let segments = 48;
-    for i in 0..=segments {
-        let a = i as f32 * std::f32::consts::TAU / segments as f32;
-        let p = point(center.x + px(radius * a.cos()), center.y + px(radius * a.sin()));
-        if i == 0 { pb.move_to(p); } else { pb.line_to(p); }
-    }
-    pb.close();
-    if let Ok(path) = pb.build() {
-        window.paint_path(path, color);
-    }
-    let _ = fill(gpui::Bounds::centered_at(center, size(px(radius * 2.0), px(radius * 2.0))), color);
+    let bounds = gpui::Bounds::centered_at(center, size(px(radius * 2.0), px(radius * 2.0)));
+    window.paint_quad(fill(bounds, color).corner_radii(px(radius)));
 }
 
 fn render_lyrics<H: UiHost + 'static>(

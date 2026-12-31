@@ -16,7 +16,9 @@ pub fn icon_element(icon: Icon, color: Rgba, size: f32) -> AnyElement {
     div()
         .size(px(size))
         .flex_none()
-        .child(svg().data(&bytes).size_full())
+        // GPUI draws an SVG as a mask in the element's own text colour (the fill inside it is ignored), and not at all
+        // without one.
+        .child(svg().data(&bytes).size_full().text_color(color))
         .into_any_element()
 }
 

@@ -1,10 +1,13 @@
 //! Desktop platform services for the GPUI app: the
-//! `ureq` HTTP transport, persistent granted roots, a file-backed secret store and the cpal output stream.
+//! `ureq` HTTP transport, persistent granted roots, a file-backed secret store, the cpal output stream and Discord presence.
 #![allow(clippy::type_complexity, clippy::arc_with_non_send_sync, clippy::too_many_arguments)] // see beatseam-core's lib.rs
 
 pub mod audio;
 pub mod covers;
+pub mod discord;
 pub mod media;
+#[cfg(not(target_os = "android"))]
+pub mod media_controls;
 pub mod offload;
 pub mod files;
 pub mod offline;
@@ -14,6 +17,7 @@ pub mod transport;
 
 pub use covers::ImageCoverResizer;
 pub use audio::{CpalOutput, default_output_format};
+pub use discord::DiscordPresence;
 pub use files::SharedStdFileAccess;
 pub use offline::FsOfflineBackend;
 pub use roots::PersistentRoots;

@@ -4,6 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use beatseam_audio::MixerEngine;
+use beatseam_core::discord::DiscordNowPlayingInfo;
+#[cfg(not(target_os = "android"))]
+use beatseam_core::discord::DEFAULT_DISCORD_APPLICATION_ID;
 use beatseam_core::file_access::{FileAccess, FileRef, GrantedRoot, RootKind};
 use beatseam_native::{SqliteLibraryStore, StdFileAccess};
 use platform_desktop::{CpalOutput, PersistentRoots, default_output_format};
@@ -70,6 +73,20 @@ pub(crate) fn new_engine<F: FileAccess>(files: Arc<F>) -> Result<(MixerEngine<F>
     let (rate, _channels) = default_output_format().unwrap_or((48_000, 2));
     Ok((MixerEngine::new(files, rate), AudioDevice { _output: None }))
 }
+
+/// Discord's local IPC exists on the desktop only; Android talks to Discord through its own service.
+pub(crate) fn discord_presence() -> Option<Box<dyn Fn(Option<DiscordNowPlayingInfo>)>> {
+    #[cfg(target_os = "android")]
+    return None;
+    #[cfg(not(target_os = "android"))]
+    {
+        let presence = platform_desktop::DiscordPresence::new(DEFAULT_DISCORD_APPLICATION_ID);
+        Some(Box::new(move |info| presence.set(info)))
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub(crate) use platform_desktop::media_controls::SystemMediaControls;
 
 pub(crate) struct AudioDevice {
     _output: Option<CpalOutput>,

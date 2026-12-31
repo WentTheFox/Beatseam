@@ -70,19 +70,24 @@ pub(crate) fn render_playlist_pane<H: UiHost + 'static>(
             .into_any_element(),
     );
 
+    // The margin is the outer element's padding: a full-width box with margins of its own overflows the pane.
     column.push(
         div()
             .w_full()
-            .h(px(38.0))
-            .mx(px(16.0))
-            .px(px(10.0))
-            .rounded(px(8.0))
-            .border_1()
-            .border_color(palette.border)
-            .bg(palette.surface)
-            .flex()
-            .items_center()
-            .child(search_input.clone())
+            .px(px(16.0))
+            .child(
+                div()
+                    .w_full()
+                    .h(px(38.0))
+                    .px(px(10.0))
+                    .rounded(px(8.0))
+                    .border_1()
+                    .border_color(palette.border)
+                    .bg(palette.surface)
+                    .flex()
+                    .items_center()
+                    .child(search_input.clone()),
+            )
             .into_any_element(),
     );
 

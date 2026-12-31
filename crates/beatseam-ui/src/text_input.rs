@@ -587,6 +587,7 @@ impl Render for TextInput {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .size_full()
+            .items_center()
             .line_height(px(20.))
             .text_size(px(15.))
             .text_color(self.text_color)

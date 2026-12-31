@@ -1,7 +1,7 @@
 //! Settings overlay: server row, theme/accent choices, playback + volume sliders, toggles, about and reset.
 
 use beatseam_viewmodel::{AppViewModel, Icon, SettingsModel, SettingsToggle};
-use gpui::{AnyElement, Entity, IntoElement, Role, WeakEntity, div, prelude::*, px};
+use gpui::{AnyElement, Entity, IntoElement, Role, Toggled, WeakEntity, div, prelude::*, px};
 
 use crate::app_view::{BeatseamAppView, UiHost, button, click_action};
 use crate::slider::Slider;
@@ -36,9 +36,9 @@ pub(crate) fn render_settings<H: UiHost + 'static>(
         theme_buttons.push(
             div()
                 .id(format!("theme-{}", choice.id))
-                .role(Role::Button)
+                .role(Role::RadioButton)
                 .aria_label(choice.label.clone())
-                .aria_selected(choice.selected)
+                .aria_toggled(toggled(choice.selected))
                 .px(px(14.0))
                 .py(px(8.0))
                 .rounded_full()
@@ -60,9 +60,9 @@ pub(crate) fn render_settings<H: UiHost + 'static>(
         let hex = parse_color(swatch.hex);
         let mut sw = div()
             .id(format!("accent-{}", swatch.id))
-            .role(Role::Button)
+            .role(Role::RadioButton)
             .aria_label(swatch.id.to_owned())
-            .aria_selected(swatch.selected)
+            .aria_toggled(toggled(swatch.selected))
             .size(px(28.0))
             .rounded_full()
             .bg(hex)
@@ -243,6 +243,10 @@ fn section_block(title: &str, body: Vec<AnyElement>, palette: &Palette) -> AnyEl
         .into_any_element()
 }
 
+fn toggled(on: bool) -> Toggled {
+    if on { Toggled::True } else { Toggled::False }
+}
+
 fn toggle_row<H: UiHost + 'static>(
     weak: &WeakEntity<BeatseamAppView<H>>,
     id: &str,
@@ -252,9 +256,9 @@ fn toggle_row<H: UiHost + 'static>(
     let action = toggle.action.clone();
     div()
         .id(id.to_owned())
-        .role(Role::Button)
+        .role(Role::Switch)
         .aria_label(toggle.label)
-        .aria_selected(toggle.value)
+        .aria_toggled(toggled(toggle.value))
         .w_full()
         .flex()
         .flex_row()

@@ -27,6 +27,7 @@ beatseam-host = { path = "../beatseam-host" }
 platform-desktop = { path = "../platform-desktop" }
 beatseam-viewmodel = { path = "../beatseam-viewmodel" }
 image = { version = "0.25", default-features = false, features = ["png"] }
+raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_wgpu = { git = "https://github.com/zed-industries/zed", rev = "a701d985a8caac9c26f33e61afff4e102a32b303" }

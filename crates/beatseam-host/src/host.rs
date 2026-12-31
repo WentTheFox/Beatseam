@@ -15,6 +15,7 @@ use beatseam_app::{
 };
 use beatseam_app::{AppState, PlaylistContext, ScreenState};
 use beatseam_audio::MixerEngine;
+use beatseam_core::discord::DiscordNowPlayingInfo;
 use beatseam_core::file_access::{FileAccess, RootKind};
 use beatseam_core::library_scan::{find_playlist_candidate_tracks, write_playlist_file};
 use beatseam_core::library_store::{LibraryStore, LoopMode, TrackRecord};
@@ -88,6 +89,15 @@ pub struct HostConfig {
 
 pub type CoverArtMapper = Arc<dyn Fn(String) -> String + Send + Sync>;
 
+#[derive(Default)]
+struct DiscordStatus {
+    /// Made on first use, where the platform can reach Discord.
+    send: Option<Box<dyn Fn(Option<DiscordNowPlayingInfo>)>>,
+    /// The file, title and artist last sent.
+    shown: Option<(String, String, String)>,
+    started_at_ms: u64,
+}
+
 pub struct Host {
     input_modality: SyncInputModality,
     cover_art: CoverArtMapper,
@@ -140,6 +150,9 @@ pub struct Host {
     pending_open_url: Option<String>,
     player_errors: Rc<RefCell<Vec<String>>>,
     pending_sync_open: Option<Rc<RefCell<Option<(String, LyricsSyncInput, beatseam_core::lyrics::Tags)>>>>,
+    discord: DiscordStatus,
+    #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+    media: Option<platform::SystemMediaControls>,
 }
 
 impl Host {
@@ -362,6 +375,9 @@ impl Host {
             pending_open_url: None,
             player_errors,
             pending_sync_open: None,
+            discord: DiscordStatus::default(),
+            #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+            media: None,
         };
 
         // Startup restore: settings, then the last playback state (which refreshes the library behind it).
@@ -541,6 +557,95 @@ impl Host {
         }))
     }
 
+    /// The file, title and artist of the loaded track.
+    fn current_text(&self) -> Option<(String, String, String)> {
+        let id = self.player.get_state().current_file_id?;
+        let details = self.details.borrow();
+        let details = details.get(&id);
+        let (title, artist) = self.app.store().read(|s| {
+            let track = s.navigation.playing_context.as_ref()?.tracks.iter().find(|t| t.file_id == id)?;
+            let title = details.map_or_else(|| TrackDetails::default().title(track), |d| d.title(track));
+            let artist = details.and_then(|d| d.metadata.as_ref()).map(|m| m.artists.join(", ")).filter(|a| !a.is_empty());
+            Some((title, artist.unwrap_or_else(|| "Unknown artist".to_owned())))
+        })?;
+        Some((id, title, artist))
+    }
+
+    /// Shows the playing track as the person's Discord status, and clears it on pause or when turned off.
+    fn update_discord(&mut self, now_ms: u64, current: Option<&(String, String, String)>) {
+        let enabled = self.app.store().read(|s| s.settings.values.discord_rich_presence_enabled);
+        if !enabled {
+            // Dropping the connection clears whatever it showed.
+            self.discord = DiscordStatus::default();
+            return;
+        }
+        let live = self.player.get_state();
+        let playing = live.track.status == TrackPlayerStatus::Playing || live.pending_crossfade_file_ids.is_some();
+        let text = current.filter(|_| playing).cloned();
+        if text == self.discord.shown {
+            return;
+        }
+        // The elapsed time Discord counts restarts with each track, not with a late title or a resume of another.
+        let started_at_ms = match (&self.discord.shown, &text) {
+            (Some(before), Some(after)) if before.0 == after.0 => self.discord.started_at_ms,
+            _ => now_ms.saturating_sub((self.player.get_state().track.position_seconds * 1000.0) as u64),
+        };
+        self.discord.started_at_ms = started_at_ms;
+        self.discord.shown = text;
+        if self.discord.send.is_none() {
+            self.discord.send = platform::discord_presence();
+        }
+        if let Some(send) = &self.discord.send {
+            send(self.discord.shown.as_ref().map(|(_, title, artist)| DiscordNowPlayingInfo {
+                title: title.clone(),
+                artist: artist.clone(),
+                started_at_unix_ms: started_at_ms as i64,
+                // Local covers are `data:` URIs, which Discord's servers can't fetch.
+                album_art_url: None,
+            }));
+        }
+    }
+
+    /// Connects the system's media keys and overlay. `window` is the app window's handle where the system needs one.
+    #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+    pub fn attach_media_controls(&mut self, window: Option<*mut std::ffi::c_void>) {
+        self.media = platform::SystemMediaControls::new(window).inspect_err(|e| eprintln!("media controls unavailable: {e}")).ok();
+    }
+
+    #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+    fn update_media_controls(&mut self, current: Option<(String, String, String)>) {
+        use platform_desktop::media_controls::{MediaCommand, MediaState};
+
+        let Some(media) = &self.media else { return };
+        for command in media.commands() {
+            let state = self.player.get_state();
+            let playing = state.track.status == TrackPlayerStatus::Playing;
+            match command {
+                MediaCommand::Play if !playing => self.dispatch(Action::PlayPause),
+                MediaCommand::Pause if playing => self.dispatch(Action::PlayPause),
+                MediaCommand::Play | MediaCommand::Pause => {}
+                MediaCommand::Toggle => self.dispatch(Action::PlayPause),
+                MediaCommand::Next => self.dispatch(Action::NextTrack),
+                MediaCommand::Previous => self.dispatch(Action::PreviousTrack),
+                MediaCommand::SeekTo(position_seconds) => self.dispatch(Action::SeekTo { position_seconds }),
+                MediaCommand::SeekBy(by) => {
+                    self.dispatch(Action::SeekTo { position_seconds: (state.track.position_seconds + by).clamp(0.0, state.track.duration_seconds) })
+                }
+            }
+        }
+        let live = self.player.get_state();
+        let state = current.map(|(_, title, artist)| MediaState {
+            title,
+            artist,
+            duration_seconds: live.track.duration_seconds,
+            position_seconds: live.track.position_seconds,
+            playing: live.track.status == TrackPlayerStatus::Playing || live.pending_crossfade_file_ids.is_some(),
+        });
+        if let Some(media) = &mut self.media {
+            media.update(state);
+        }
+    }
+
     fn open_lyrics_editor(&mut self) {
         let Some(current) = self.player.get_state().current_file_id else { return };
         let loader = self.loader.clone();
@@ -678,6 +783,10 @@ impl UiHost for Host {
         }
         self.ensure_current_lyrics();
         self.fetch_wanted_covers();
+        let current = self.current_text();
+        self.update_discord(now, current.as_ref());
+        #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+        self.update_media_controls(current);
 
         let drained = self.pending_sync_open.as_ref().and_then(|slot| slot.borrow_mut().take());
         if let Some((track, input, tags)) = drained {
@@ -1060,7 +1169,6 @@ impl UiHost for Host {
                 });
             }
             Action::SetDiscordRichPresence { enabled } => {
-                // Stored like on every platform; the desktop presence bridge is a later native module.
                 self.app.update_settings(SettingsPatch {
                     discord_rich_presence_enabled: Some(enabled),
                     ..Default::default()

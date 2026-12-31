@@ -558,9 +558,11 @@ the filesystem offline-download backend and the cpal output stream; `crates/beat
 `beatseam-app` (SQLite store, mode-aware local/server file access, mixer engine, playback ticker, metadata/lyrics
 fills, `ServerMode` sign-in/sync/playback push) behind the `UiHost` trait. `beatseam-fixture-render` renders every
 fixture headlessly to PNG + a11y JSON (Linux only, like the Phase 0 spike — Windows has no headless renderer at
-this rev). Known gaps vs the RNW app: the raw `.m3u8` editor and playlist rename (no name prompt yet), SMTC/media
-keys and Discord rich presence on desktop, DPAPI-backed secret storage, and a Narrator pass. Search filtering is
-done host-side over the built rows because the view model has no query input yet.)**
+this rev). Since the first cut: media keys and the system media overlay (`souvlaki`, verified on Windows), Discord
+rich presence over the local IPC pipe (not yet seen live in Discord) and a DPAPI-encrypted device token. Known gaps
+vs the RNW app: the raw `.m3u8` editor and playlist rename (no name prompt yet), cover art in the system media
+overlay, and a Narrator pass. Search filtering is done host-side over the built rows because the view model has no
+query input yet.)**
 
 ### Phase 3: Android
 

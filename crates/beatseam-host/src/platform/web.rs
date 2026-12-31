@@ -71,3 +71,8 @@ impl AudioDevice {
 pub(crate) async fn hash_local(_local: &LocalFiles, _file: FileRef) -> Option<String> {
     None
 }
+
+/// A page has no way to reach Discord.
+pub(crate) fn discord_presence() -> Option<Box<dyn Fn(Option<beatseam_core::discord::DiscordNowPlayingInfo>)>> {
+    None
+}

@@ -33,6 +33,22 @@ fn bind_text_input_keys(cx: &mut App) {
     ]);
 }
 
+/// The `HWND` System Media Transport Controls belong to. Other systems don't ask for a window.
+#[cfg(windows)]
+fn window_handle(window: &gpui::Window) -> Option<*mut std::ffi::c_void> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as *mut std::ffi::c_void),
+        _ => None,
+    }
+}
+
+#[cfg(not(windows))]
+fn window_handle(_window: &gpui::Window) -> Option<*mut std::ffi::c_void> {
+    None
+}
+
 fn main() {
     let data_dir = platform_desktop::data_dir();
     let config = HostConfig {
@@ -73,7 +89,11 @@ fn main() {
                 }),
                 ..Default::default()
             },
-            |_window, cx| BeatseamAppView::create(host, cx),
+            |window, cx| {
+                let mut host = host;
+                host.attach_media_controls(window_handle(window));
+                BeatseamAppView::create(host, cx)
+            },
         )
         .expect("failed to open the Beatseam window");
     });
