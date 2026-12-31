@@ -1,10 +1,13 @@
 //! The frame: header, panes, and everything drawn over them.
 
-use beatseam_viewmodel::{Action, AppViewModel, Icon, ScreenModel, StepVisualState};
+use beatseam_viewmodel::{AppViewModel, Icon, ScreenModel, StepVisualState};
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
-use crate::bridge::{act, toggle_notifications};
+use crate::bridge::toggle_notifications;
 use crate::library::Library;
+use crate::lyrics_picker::LyricsPicker;
+use crate::lyrics_sync::LyricsSync;
 use crate::player::{MiniPlayer, NowPlaying};
 use crate::playlist::Playlist;
 use crate::settings::{Server, Settings};
@@ -39,6 +42,7 @@ pub fn App(model: RwSignal<AppViewModel>) -> impl IntoView {
             <Server model/>
             <Notifications model/>
             <LyricsSync model/>
+            <LyricsPicker model/>
         </Show>
     }
 }
@@ -63,6 +67,13 @@ fn Restoring(model: RwSignal<AppViewModel>) -> impl IntoView {
     }
 }
 
+fn close_menu(event: web_sys::MouseEvent) {
+    let menu = event.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()).and_then(|t| t.closest("details").ok().flatten());
+    if let Some(menu) = menu {
+        let _ = menu.remove_attribute("open");
+    }
+}
+
 #[component]
 fn Header(model: RwSignal<AppViewModel>) -> impl IntoView {
     let header = part(model, |m| m.header.clone());
@@ -76,7 +87,8 @@ fn Header(model: RwSignal<AppViewModel>) -> impl IntoView {
                     {header.lyrics_menu.map(|menu| view! {
                         <details class="menu">
                             <summary aria-label=menu.label title=menu.label>{icon(menu.icon)}</summary>
-                            <div>{menu.items.iter().map(|c| button(c, "row")).collect_view()}</div>
+                            // Picking an item closes the menu.
+                            <div on:click=close_menu>{menu.items.iter().map(|c| button(c, "row")).collect_view()}</div>
                         </details>
                     })}
                     <button class="icon-button" aria-label=bell.label title=bell.label on:click=move |_| toggle_notifications()>
@@ -119,18 +131,5 @@ fn Notifications(model: RwSignal<AppViewModel>) -> impl IntoView {
                 </ul>
             </div>
         })}
-    }
-}
-
-#[component]
-fn LyricsSync(model: RwSignal<AppViewModel>) -> impl IntoView {
-    let open = part(model, |m| m.lyrics_sync.is_some());
-    view! {
-        <Show when=move || open.get()>
-            <div class="overlay" role="dialog" aria-label="Sync lyrics">
-                <p>"Syncing lyrics isn't available in this web app yet."</p>
-                <button class="small" on:click=move |_| act(Action::SyncCancel)>"Close"</button>
-            </div>
-        </Show>
     }
 }

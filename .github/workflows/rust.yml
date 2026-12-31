@@ -70,6 +70,28 @@ jobs:
       - run: cargo test $DESKTOP --locked
         shell: bash
 
+  # Clippy above checks the web crates; this also links them and puts the page together.
+  web:
+    name: Web app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: 11.22.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+      # The SQLite build the page ships.
+      - run: pnpm install --frozen-lockfile --filter @beatseam/web-shell
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # Has to match the wasm-bindgen version the crates pin.
+      - run: command -v wasm-bindgen || cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - run: sh apps/web-shell/build.sh
+
   conformance:
     name: Server conformance
     runs-on: ubuntu-latest

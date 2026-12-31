@@ -10,6 +10,7 @@ use beatseam_server_mode::{RemotePlayback, ServerStatus};
 use crate::actions::{Action, Control, Icon};
 use crate::layout::{PaneLayout, ViewportTier, pane_layout};
 use crate::screens::library::{LibraryModel, build_library};
+use crate::screens::lyrics_picker::{LyricsPickerInput, LyricsPickerModel, build_lyrics_picker};
 use crate::screens::lyrics_sync::{LyricsSyncInput, LyricsSyncModel, build_lyrics_sync};
 use crate::screens::mini_player::{MiniPlayerModel, build_mini_player};
 use crate::screens::notifications::{NotificationBellModel, NotificationsModel, build_notifications};
@@ -54,6 +55,7 @@ pub struct AppOptions {
     pub reorder_mode: bool,
     pub selected_file_ids: HashSet<String>,
     pub lyrics_sync: Option<LyricsSyncInput>,
+    pub lyrics_picker: Option<LyricsPickerInput>,
     /// Whether the notification bell's dropdown panel is showing.
     pub notifications_open: bool,
 }
@@ -100,6 +102,7 @@ pub struct AppViewModel {
     pub server_screen: Option<ServerScreenModel>,
     pub notifications: NotificationsModel,
     pub lyrics_sync: Option<LyricsSyncModel>,
+    pub lyrics_picker: Option<LyricsPickerModel>,
     pub header: HeaderModel,
     pub reorder_mode: bool,
     pub selected_file_ids: HashSet<String>,
@@ -151,6 +154,7 @@ pub fn build_app(state: &AppState, live: &PlaylistPlayerState, extras: &AppExtra
             server_screen: None,
             notifications,
             lyrics_sync: None,
+            lyrics_picker: None,
             header,
             reorder_mode: options.reorder_mode,
             selected_file_ids: options.selected_file_ids.clone(),
@@ -174,6 +178,7 @@ pub fn build_app(state: &AppState, live: &PlaylistPlayerState, extras: &AppExtra
             server_screen: None,
             notifications,
             lyrics_sync: None,
+            lyrics_picker: None,
             header,
             reorder_mode: options.reorder_mode,
             selected_file_ids: options.selected_file_ids.clone(),
@@ -195,6 +200,7 @@ pub fn build_app(state: &AppState, live: &PlaylistPlayerState, extras: &AppExtra
         .then(|| extras.server_status.as_ref().map(|status| build_server_screen(status, &options.server_sign_in, extras)))
         .flatten();
     let lyrics_sync = options.lyrics_sync.as_ref().map(build_lyrics_sync);
+    let lyrics_picker = options.lyrics_picker.as_ref().map(build_lyrics_picker);
 
     AppViewModel {
         tier: options.tier,
@@ -211,6 +217,7 @@ pub fn build_app(state: &AppState, live: &PlaylistPlayerState, extras: &AppExtra
         server_screen,
         notifications,
         lyrics_sync,
+        lyrics_picker,
         header,
         reorder_mode: options.reorder_mode,
         selected_file_ids: options.selected_file_ids.clone(),

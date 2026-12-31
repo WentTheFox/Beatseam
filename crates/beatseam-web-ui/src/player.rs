@@ -16,7 +16,10 @@ pub fn NowPlaying(model: RwSignal<AppViewModel>) -> impl IntoView {
     });
     let controls = part(model, |m| m.now_playing.as_ref().map(|n| n.controls.clone()));
     let lines = part(model, |m| {
-        m.now_playing.as_ref().and_then(|n| n.lyrics.as_ref().filter(|_| n.lyrics_enabled)).map(|l| (l.lines.clone(), l.placeholder, l.error.clone()))
+        m.now_playing
+            .as_ref()
+            .and_then(|n| n.lyrics.as_ref().filter(|_| n.lyrics_enabled))
+            .map(|l| (l.lines.clone(), l.placeholder, l.error.clone(), l.link_control.clone()))
     });
 
     view! {
@@ -61,10 +64,11 @@ pub fn NowPlaying(model: RwSignal<AppViewModel>) -> impl IntoView {
                 </div>
             </div>
             {move || controls.get().map(transport)}
-            {move || lines.get().map(|(lines, placeholder, error)| view! {
+            {move || lines.get().map(|(lines, placeholder, error, link)| view! {
                 <div class="lyrics" aria-label="Lyrics">
                     {error.map(|e| view! { <p class="error" role="alert">{e}</p> })}
                     {placeholder.map(|p| view! { <p class="subtle">{p}</p> })}
+                    {link.map(|c| control_icon_button(&c, Icon::Subtitles))}
                     {lines.into_iter().map(|line| {
                         let seek = line.seek_action.clone();
                         view! {

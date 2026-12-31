@@ -8,6 +8,7 @@ use beatseam_core::file_access::{FileAccess, FileRef, GrantedRoot, RootKind};
 use platform_web::{WebAudio, WebStore, decode_audio};
 
 pub(crate) use beatseam_core::metadata::NoResizer as CoverResizer;
+pub(crate) use platform_web::SystemMediaControls;
 pub(crate) use platform_web::random_bytes;
 
 pub(crate) type Store = WebStore;

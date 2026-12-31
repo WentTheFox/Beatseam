@@ -23,11 +23,11 @@ use beatseam_core::metadata::track_to_file_ref;
 use beatseam_core::offline::{LocalMatches, OfflineLibrary};
 use beatseam_core::playback::{PlaylistOptions, PlaylistPlayer, PlaylistPlayerOptions, ResolveTrack, TrackPlayerStatus};
 use beatseam_core::tasks::{AbortHandle, LocalRuntime, Runtime, SharedRuntime};
-use beatseam_server_mode::{DEFAULT_ID_LENGTH, ModeAwareFileAccess, ServerCovers, ServerMode, ServerModeDeps, random_id};
+use beatseam_server_mode::{DEFAULT_ID_LENGTH, EditedLine, ModeAwareFileAccess, ServerCovers, ServerLyricsEditing, ServerMode, ServerModeDeps, random_id};
 use beatseam_tags::LoftyTagReader;
 use beatseam_viewmodel::{
-    Action, AppExtras, AppOptions, AppViewModel, LyricsSyncInput, OnboardingInput, RawPlaylist, ServerSignInInput, SignInPhase, SyncInputModality,
-    TrackDetails, UiHost, ViewportTier, build_app,
+    Action, AppExtras, AppOptions, AppViewModel, LyricsPickerInput, LyricsSyncInput, OnboardingInput, RawPlaylist, ServerSignInInput, SignInPhase,
+    SyncInputModality, TrackDetails, UiHost, ViewportTier, build_app,
 };
 use web_time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -134,7 +134,9 @@ pub struct Host {
     details: Rc<RefCell<HashMap<String, TrackDetails>>>,
     details_fill_started: bool,
     last_details_ms: u64,
-    lyrics_requested: HashSet<String>,
+    lyrics_requested: Rc<RefCell<HashSet<String>>>,
+    /// The open lyrics file picker (server libraries).
+    picker: Rc<RefCell<Option<LyricsPickerInput>>>,
     covers: Rc<ServerCovers<CoverSource>>,
     /// The tracks of the last view model that had no art: what is on screen is what gets fetched.
     covers_wanted: RefCell<Vec<String>>,
@@ -150,7 +152,7 @@ pub struct Host {
     discord: DiscordStatus,
     raw_load: Rc<RefCell<Option<Result<RawPlaylist, String>>>>,
     raw_save: Rc<RefCell<Option<Result<(), String>>>>,
-    #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+    #[cfg(not(target_os = "android"))]
     media: Option<platform::SystemMediaControls>,
 }
 
@@ -359,7 +361,8 @@ impl Host {
             details: Rc::new(RefCell::new(HashMap::new())),
             details_fill_started: false,
             last_details_ms: 0,
-            lyrics_requested: HashSet::new(),
+            lyrics_requested: Rc::default(),
+            picker: Rc::default(),
             covers,
             covers_wanted: RefCell::default(),
             covers_requested: HashSet::new(),
@@ -374,7 +377,7 @@ impl Host {
             discord: DiscordStatus::default(),
             raw_load: Rc::default(),
             raw_save: Rc::default(),
-            #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+            #[cfg(not(target_os = "android"))]
             media: None,
         };
 
@@ -524,10 +527,10 @@ impl Host {
 
     fn ensure_current_lyrics(&mut self) {
         let Some(current) = self.player.get_state().current_file_id else { return };
-        if self.lyrics_requested.contains(&current) {
+        if self.lyrics_requested.borrow().contains(&current) {
             return;
         }
-        self.lyrics_requested.insert(current.clone());
+        self.lyrics_requested.borrow_mut().insert(current.clone());
         {
             let mut map = self.details.borrow_mut();
             map.entry(current.clone()).or_default().lyrics_loading = true;
@@ -608,9 +611,15 @@ impl Host {
         self.media = platform::SystemMediaControls::new(window).inspect_err(|e| eprintln!("media controls unavailable: {e}")).ok();
     }
 
-    #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+    /// Connects the browser's media keys and "now playing" display. `wake` is to pump the host.
+    #[cfg(target_arch = "wasm32")]
+    pub fn attach_media_controls(&mut self, wake: impl Fn() + 'static) {
+        self.media = platform::SystemMediaControls::new(wake).ok();
+    }
+
+    #[cfg(not(target_os = "android"))]
     fn update_media_controls(&mut self, current: Option<(String, String, String)>) {
-        use platform_desktop::media_controls::{MediaCommand, MediaState};
+        use beatseam_core::media_controls::{MediaCommand, MediaState};
 
         let Some(media) = &self.media else { return };
         for command in media.commands() {
@@ -670,6 +679,65 @@ impl Host {
             }
             .await;
             *slot.borrow_mut() = Some(loaded);
+        });
+    }
+
+    /// Lists the server's lyrics files for the current track. A local library's view asks for a file itself, so
+    /// getting here without a server means it had no dialog to ask with.
+    fn open_lyrics_picker(&mut self) {
+        let Some(mode) = self.mode().filter(|mode| mode.is_active()) else {
+            self.app.add_error("Lyrics picker", Some("Choose a lyrics file from the file dialog."));
+            return;
+        };
+        let Some(track) = self.player.get_state().current_file_id else { return };
+        *self.picker.borrow_mut() = Some(LyricsPickerInput { track_file_id: track.clone(), ..Default::default() });
+        let (picker, app) = (self.picker.clone(), self.app.clone());
+        self.spawn(async move {
+            let source = mode.source(&track).await;
+            let mut open = picker.borrow_mut();
+            // Closed or reopened for another track while the server was answering.
+            let Some(input) = open.as_mut().filter(|input| input.track_file_id == track) else { return };
+            match source {
+                Ok(source) => {
+                    input.candidates = Some(source.candidates.into_iter().map(|file| (file.id, file.name)).collect());
+                    input.assigned = source.assigned;
+                }
+                Err(e) => {
+                    *open = None;
+                    app.add_error("Lyrics picker", Some(&e.to_string()));
+                }
+            }
+        });
+    }
+
+    fn assign_lyrics(&mut self, lrc_file_id: Option<String>) {
+        let Some(mode) = self.mode().filter(|mode| mode.is_active()) else { return };
+        let Some(track) = self.picker.borrow_mut().as_mut().filter(|input| !input.saving).map(|input| {
+            input.saving = true;
+            input.track_file_id.clone()
+        }) else {
+            return;
+        };
+        let (picker, app) = (self.picker.clone(), self.app.clone());
+        let (details, requested) = (self.details.clone(), self.lyrics_requested.clone());
+        self.spawn(async move {
+            match mode.assign(&track, lrc_file_id.as_deref()).await {
+                Ok(()) => {
+                    if let Some(entry) = details.borrow_mut().get_mut(&track) {
+                        entry.has_lyrics = lrc_file_id.is_some();
+                        entry.lyrics = None;
+                        entry.lyrics_loading = false;
+                    }
+                    requested.borrow_mut().remove(&track);
+                    picker.borrow_mut().take_if(|input| input.track_file_id == track);
+                }
+                Err(e) => {
+                    if let Some(input) = picker.borrow_mut().as_mut() {
+                        input.saving = false;
+                    }
+                    app.add_error("Lyrics file", Some(&e.to_string()));
+                }
+            }
         });
     }
 
@@ -748,6 +816,7 @@ impl UiHost for Host {
                 s
             }),
             notifications_open: self.notifications_open,
+            lyrics_picker: self.picker.borrow().clone(),
         };
         let mut model = self.app.store().read(|s| build_app(s, &live, &extras, &options));
         *self.details.borrow_mut() = extras.tracks;
@@ -809,7 +878,7 @@ impl UiHost for Host {
         self.fetch_wanted_covers();
         let current = self.current_text();
         self.update_discord(now, current.as_ref());
-        #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+        #[cfg(not(target_os = "android"))]
         self.update_media_controls(current);
 
         let drained = self.pending_sync_open.as_ref().and_then(|slot| slot.borrow_mut().take());
@@ -905,7 +974,7 @@ impl UiHost for Host {
         let file_id = format!("{root_id}:{relative}");
         let store = self.store.clone();
         let details = self.details.clone();
-        self.lyrics_requested.remove(&current);
+        self.lyrics_requested.borrow_mut().remove(&current);
         self.spawn(async move {
             let _ = store.put_lyrics_assignment(&current, Some(file_id)).await;
             let mut map = details.borrow_mut();
@@ -1024,11 +1093,12 @@ impl UiHost for Host {
                 self.sync_input = None;
                 self.store_dispatch(|s| s.navigation.lyrics_editor_open_changed(false));
             }
-            Action::CloseLyricsPicker => self.store_dispatch(|s| s.navigation.lyrics_picker_open_changed(false)),
-            Action::OpenLyricsPicker => {
-                // Intercepted by the view (file dialog); reaching here means no dialog was available.
-                self.app.add_error("Lyrics picker", Some("Choose a lyrics file from the file dialog."));
+            Action::CloseLyricsPicker => {
+                *self.picker.borrow_mut() = None;
+                self.store_dispatch(|s| s.navigation.lyrics_picker_open_changed(false));
             }
+            Action::OpenLyricsPicker => self.open_lyrics_picker(),
+            Action::AssignLyrics { lrc_file_id } => self.assign_lyrics(lrc_file_id),
             Action::Backspace => {}
             Action::OpenUrl { url } => self.pending_open_url = Some(url),
             Action::OpenApprovalPage { url } => self.pending_open_url = Some(url),
@@ -1515,7 +1585,26 @@ impl Host {
         let files = self.files.clone();
         let app = self.app.clone();
         let details = self.details.clone();
+        let server = self.mode().filter(|mode| mode.is_active());
+        let requested = self.lyrics_requested.clone();
         self.spawn(async move {
+            // The next look at the track loads what was just written.
+            let reload = |details: &mut HashMap<String, TrackDetails>| {
+                if let Some(entry) = details.get_mut(&track) {
+                    entry.lyrics = None;
+                    entry.lyrics_loading = false;
+                }
+                requested.borrow_mut().remove(&track);
+            };
+            // A server's library has its lyrics files on the server, which keeps their tags itself.
+            if let Some(mode) = server {
+                let lines: Vec<EditedLine> = entries.iter().map(|line| EditedLine { time_seconds: line.time_seconds, text: line.text.clone() }).collect();
+                match mode.save(&track, &lines).await {
+                    Ok(()) => reload(&mut details.borrow_mut()),
+                    Err(e) => app.add_error("Save lyrics", Some(&e.to_string())),
+                }
+                return;
+            }
             let scopes = store.get_lyrics_scopes().await.unwrap_or_default();
             let resolved = loader.resolve_assigned_lyrics_file(&scopes, &track).await;
             match resolved {
@@ -1523,13 +1612,7 @@ impl Host {
                     let text = format_lrc(&entries, &tags);
                     let root_id = file.id.split(':').next().unwrap_or_default().to_owned();
                     match files.write_file_text(&root_id, &file.relative_path, &text).await {
-                        Ok(()) => {
-                            let mut map = details.borrow_mut();
-                            if let Some(entry) = map.get_mut(&track) {
-                                entry.lyrics = None;
-                                entry.lyrics_loading = false;
-                            }
-                        }
+                        Ok(()) => reload(&mut details.borrow_mut()),
                         Err(e) => app.add_error("Save lyrics", Some(&e.to_string())),
                     }
                 }
