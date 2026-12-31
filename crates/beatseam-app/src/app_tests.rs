@@ -7,7 +7,7 @@ use std::sync::Arc;
 use beatseam_core::audio_engine::fake::FakeEngine;
 use beatseam_core::file_access::{FileAccessError, FileRef, GrantedRoot, MemoryFileAccess, RootKind};
 use beatseam_core::http::block_on;
-use beatseam_core::library_scan::{LibraryError, scan_root};
+use beatseam_core::library_scan::scan_root;
 use beatseam_core::library_store::{LibraryStore, LoopMode, MemoryLibraryStore, OpenedPlaylist, PlaybackState};
 use beatseam_core::playback::{PlaylistPlayer, PlaylistPlayerOptions, ResolveTrack, TrackPlayerStatus};
 use beatseam_core::tasks::Gate;
@@ -39,11 +39,7 @@ impl Runtime for TestRuntime {
 
 #[derive(Default)]
 struct JobLog {
-    scanned: Vec<String>,
     pruned: Vec<Vec<String>>,
-    metadata_tracks: Vec<usize>,
-    lyrics_matches: Vec<(usize, usize)>,
-    callbacks: Option<LyricsMatchCallbacks>,
     sync_calls: usize,
     user_playlists_active: bool,
     user_ops: Vec<String>,
@@ -53,34 +49,12 @@ struct FakeJobs {
     file_access: Arc<MemoryFileAccess>,
     store: Arc<MemoryLibraryStore>,
     log: Rc<RefCell<JobLog>>,
-    failing_roots: Vec<String>,
     sync_result: Rc<Cell<Option<bool>>>,
 }
 
 impl LibraryJobs for FakeJobs {
-    async fn scan_root(&self, root_id: &str, _display_name: &str) -> Result<(), LibraryError> {
-        self.log.borrow_mut().scanned.push(root_id.to_owned());
-        if self.failing_roots.iter().any(|r| r == root_id) {
-            return Err(LibraryError::FileAccess(FileAccessError::Io("disk on fire".into())));
-        }
-        scan_root(&*self.file_access, &*self.store, root_id, None, None).await.map(drop)
-    }
     fn prune_orphans(&self, granted_root_ids: Vec<String>) {
         self.log.borrow_mut().pruned.push(granted_root_ids);
-    }
-    fn match_lyrics(
-        &self,
-        scopes: Vec<beatseam_core::library_store::LyricsScope>,
-        tracks: Vec<beatseam_core::library_store::TrackRecord>,
-        callbacks: LyricsMatchCallbacks,
-        _priority: Rc<dyn Fn() -> Vec<String>>,
-    ) {
-        let mut log = self.log.borrow_mut();
-        log.lyrics_matches.push((scopes.len(), tracks.len()));
-        log.callbacks = Some(callbacks);
-    }
-    fn scan_metadata(&self, tracks: Vec<beatseam_core::library_store::TrackRecord>, _priority: Rc<dyn Fn() -> Vec<String>>) {
-        self.log.borrow_mut().metadata_tracks.push(tracks.len());
     }
     async fn sync_server(&self) -> Option<bool> {
         self.log.borrow_mut().sync_calls += 1;
@@ -172,22 +146,20 @@ fn root() -> GrantedRoot {
     GrantedRoot::new("root-1", "Music")
 }
 
-fn fixture_with(files: &[(&str, &str)], roots: Vec<GrantedRoot>, failing_roots: &[&str]) -> Fixture {
+/// An app whose store already holds what a sync would have brought: each root's playlists and tracks.
+fn fixture_with(files: &[(&str, &str)], roots: Vec<GrantedRoot>) -> Fixture {
     let pool = Rc::new(Pool::new());
     let runtime = TestRuntime { pool: pool.clone(), clock: Rc::new(Cell::new(1_000)), sleeps: Rc::default() };
     let engine = Rc::new(FakeEngine::default());
     engine.0.decode_duration_seconds.set(100.0);
     let file_access = Arc::new(MemoryFileAccess::new(files.iter().copied()).with_roots(roots));
     let store = Arc::new(MemoryLibraryStore::new());
+    for root in block_on(beatseam_core::file_access::FileAccess::list_granted_roots(&*file_access)).unwrap() {
+        block_on(scan_root(&*file_access, &*store, &root.id, None, None)).unwrap();
+    }
     let log: Rc<RefCell<JobLog>> = Rc::default();
     let sync_result: Rc<Cell<Option<bool>>> = Rc::default();
-    let jobs = Rc::new(FakeJobs {
-        file_access: file_access.clone(),
-        store: store.clone(),
-        log: log.clone(),
-        failing_roots: failing_roots.iter().map(|s| s.to_string()).collect(),
-        sync_result: sync_result.clone(),
-    });
+    let jobs = Rc::new(FakeJobs { file_access: file_access.clone(), store: store.clone(), log: log.clone(), sync_result: sync_result.clone() });
     let resolve_track: ResolveTrack = Rc::new(|id: &str| {
         let id = id.to_owned();
         Box::pin(async move { Ok(FileRef { id: id.clone(), name: id.clone(), relative_path: id, size_bytes: 1, last_modified_ms: 0.0 }) })
@@ -209,7 +181,6 @@ fn fixture_with(files: &[(&str, &str)], roots: Vec<GrantedRoot>, failing_roots: 
         jobs,
         runtime: rt,
         server_active: Rc::new(move || sa.get()),
-        always_rescan_root: Rc::new(|id| id == "always"),
         on_playback_persisted: Some(Rc::new(move |state| p.borrow_mut().push(state.clone()))),
         on_synced_setting: Some(Rc::new(move |k, v| s.borrow_mut().push((k.to_owned(), v.to_owned())))),
     });
@@ -217,7 +188,7 @@ fn fixture_with(files: &[(&str, &str)], roots: Vec<GrantedRoot>, failing_roots: 
 }
 
 fn fixture() -> Fixture {
-    fixture_with(&LIBRARY, vec![root()], &[])
+    fixture_with(&LIBRARY, vec![root()])
 }
 
 fn stored_state() -> PlaybackState {
@@ -287,9 +258,7 @@ fn restores_the_last_playlist_and_track_paused_and_shows_the_playlist_screen() {
 fn restoring_leaves_everything_else_to_the_background_refresh() {
     let f = fixture();
     f.restore(Some(stored_state()));
-    assert!(f.log.borrow().scanned.is_empty(), "the restore scans the one root it needs itself; the refresh then finds it stocked and has nothing to scan");
     assert!(!f.read(|s| s.library.is_loading_roots), "the refresh ran and the library is loaded");
-    assert_eq!(f.log.borrow().metadata_tracks.len(), 1, "the metadata pass is background work started by the refresh");
 }
 
 #[test]
@@ -359,7 +328,6 @@ fn a_cancelled_restore_changes_nothing_and_does_not_report_itself_finished() {
     f.restore_with(Some(stored_state()), Rc::new(|| true));
     assert!(f.read(|s| s.restore.is_restoring));
     assert!(f.read(|s| s.navigation.playing_context.is_none()));
-    assert!(f.log.borrow().scanned.is_empty());
 }
 
 #[test]
@@ -396,89 +364,16 @@ fn the_volume_is_restored_into_the_player() {
     assert!(f.app.store().read(|s| s.persistence.state.volume) == 0.6);
 }
 
-#[test]
-fn a_lyrics_scope_makes_the_restore_resolve_that_tracks_lyrics_assignment_first() {
-    let f = fixture_with(&[("Mix.m3u8", "Track B.mp3"), ("Track B.mp3", "b"), ("Lyrics/Track B.lrc", "[00:01.00]Hi")], vec![root()], &[]);
-    block_on(f.store.add_lyrics_scope(beatseam_core::library_store::LyricsScope { root_id: "root-1".into(), relative_path: "Lyrics".into() })).unwrap();
-    f.restore(Some(stored_state()));
-    assert_eq!(block_on(f.store.get_lyrics_assignment("Track B.mp3")).unwrap().as_deref(), Some("Lyrics/Track B.lrc"));
-    assert!(f.read(|s| s.restore.has_lyrics_scopes) && f.read(|s| s.restore.is_step_completed(RestoringStep::ScanningLyrics)));
-    assert!(f.log.borrow().lyrics_matches.len() == 1, "the whole-library match is the refresh's background job");
-}
-
 // ---------------------------------------------------------------- refreshing
 
 #[test]
-fn refresh_loads_every_library_root_scanning_only_the_empty_or_always_rescanned_ones() {
-    let f = fixture_with(&LIBRARY, vec![root(), GrantedRoot::new("always", "Server")], &[]);
-    block_on(scan_root(&*f.file_access, &*f.store, "root-1", None, None)).unwrap();
+fn refresh_loads_every_root() {
+    let f = fixture_with(&LIBRARY, vec![root(), GrantedRoot::new("root-2", "More")]);
     let loaded = block_on_pool(&f, async_refresh(&f, true)).unwrap();
     assert_eq!(loaded.len(), 2);
-    assert_eq!(f.log.borrow().scanned, ["always"], "root-1 already had data; the always-rescanned root is scanned every time");
     assert_eq!(f.read(|s| s.library.roots.len()), 2);
     assert_eq!(f.read(|s| s.library.granted_roots.len()), 2);
     assert!(!f.read(|s| s.library.is_loading_roots));
-}
-
-#[test]
-fn one_bad_root_reports_its_own_error_and_drops_out_leaving_the_rest_visible() {
-    let f = fixture_with(&LIBRARY, vec![GrantedRoot::new("bad", "Broken"), root()], &["bad"]);
-    let loaded = block_on_pool(&f, async_refresh(&f, true)).unwrap();
-    assert_eq!(loaded.iter().map(|r| r.root.id.as_str()).collect::<Vec<_>>(), ["root-1"]);
-    assert_eq!(f.read(|s| s.library.error.clone()).as_deref(), Some("disk on fire"));
-}
-
-#[test]
-fn lyrics_roots_are_never_scanned_as_libraries_but_become_lyrics_scopes_and_start_the_match() {
-    let lyrics_root = GrantedRoot { kind: RootKind::Lyrics, ..GrantedRoot::new("lyr", "Lyrics") };
-    let f = fixture_with(&LIBRARY, vec![root(), lyrics_root], &[]);
-    block_on_pool(&f, async_refresh(&f, true)).unwrap();
-    assert_eq!(f.read(|s| s.library.roots.len()), 1);
-    assert_eq!(
-        f.read(|s| s.library.lyrics_scopes.clone()),
-        [beatseam_core::library_store::LyricsScope { root_id: "lyr".into(), relative_path: String::new() }]
-    );
-    assert!(f.read(|s| s.restore.has_lyrics_scopes));
-    assert_eq!(f.log.borrow().lyrics_matches, [(1, 2)], "one scope; the two tracks a playlist references (a scan is playlist-first)");
-}
-
-#[test]
-fn the_lyrics_match_count_starts_from_last_launch_and_only_ticks_down_on_anomalies() {
-    let lyrics_root = GrantedRoot { kind: RootKind::Lyrics, ..GrantedRoot::new("lyr", "Lyrics") };
-    let f = fixture_with(&LIBRARY, vec![root(), lyrics_root], &[]);
-    block_on(f.store.put_setting("lyricsMatchedCount", "42")).unwrap();
-    block_on_pool(&f, async_refresh(&f, true)).unwrap();
-    assert_eq!(f.read(|s| s.library.matched_lyrics_count), Some(42));
-    let callbacks = f.log.borrow().callbacks.clone().unwrap();
-    (callbacks.on_progress)(7);
-    assert_eq!(f.read(|s| s.library.matched_lyrics_count), Some(42), "a baseline exists, so live progress does not move it");
-    (callbacks.on_anomaly)();
-    assert_eq!(f.read(|s| s.library.matched_lyrics_count), Some(41));
-    (callbacks.on_settled)(40);
-    f.settle();
-    assert_eq!(f.read(|s| s.library.matched_lyrics_count), Some(40));
-    assert_eq!(block_on(f.store.get_setting("lyricsMatchedCount")).unwrap().as_deref(), Some("40"), "persisted as the next launch's baseline");
-}
-
-#[test]
-fn a_first_ever_lyrics_match_shows_live_progress_instead() {
-    let lyrics_root = GrantedRoot { kind: RootKind::Lyrics, ..GrantedRoot::new("lyr", "Lyrics") };
-    let f = fixture_with(&LIBRARY, vec![root(), lyrics_root], &[]);
-    block_on_pool(&f, async_refresh(&f, true)).unwrap();
-    assert_eq!(f.read(|s| s.library.matched_lyrics_count), None);
-    let callbacks = f.log.borrow().callbacks.clone().unwrap();
-    (callbacks.on_progress)(5);
-    (callbacks.on_anomaly)();
-    assert_eq!(f.read(|s| s.library.matched_lyrics_count), Some(5), "an anomaly does not decrement an unknown baseline");
-}
-
-#[test]
-fn no_lyrics_scopes_means_no_match_pass_and_an_unknown_count() {
-    let f = fixture();
-    f.app.store().dispatch(|s| s.library.matched_lyrics_count_set(Some(9)));
-    block_on_pool(&f, async_refresh(&f, true)).unwrap();
-    assert!(f.log.borrow().lyrics_matches.is_empty());
-    assert_eq!(f.read(|s| s.library.matched_lyrics_count), None);
 }
 
 #[test]
@@ -521,8 +416,7 @@ fn listing_the_roots_failing_ends_the_loading_state_and_reports_the_error() {
         }
     }
     let f = fixture();
-    let jobs =
-        Rc::new(FakeJobs { file_access: f.file_access.clone(), store: f.store.clone(), log: f.log.clone(), failing_roots: vec![], sync_result: Rc::default() });
+    let jobs = Rc::new(FakeJobs { file_access: f.file_access.clone(), store: f.store.clone(), log: f.log.clone(), sync_result: Rc::default() });
     let app: App<Failing, MemoryFileAccess, MemoryLibraryStore, FakeEngine, TestRuntime, FakeJobs> = App::new(AppConfig {
         store: Rc::new(Store::new(AppState::default())),
         file_access: Arc::new(Failing),
@@ -538,7 +432,6 @@ fn listing_the_roots_failing_ends_the_loading_state_and_reports_the_error() {
         jobs,
         runtime: Arc::new(f.runtime.clone()),
         server_active: Rc::new(|| false),
-        always_rescan_root: Rc::new(|_| false),
         on_playback_persisted: None,
         on_synced_setting: None,
     });
@@ -564,16 +457,11 @@ fn a_refresh_reconciles_the_playing_playlist_and_keeps_the_playing_context_in_st
 }
 
 #[test]
-fn in_server_mode_nothing_is_scanned_no_metadata_is_read_and_the_check_in_runs_in_the_background() {
+fn the_check_in_runs_in_the_background_after_a_refresh() {
     let f = fixture();
     f.server_active.set(true);
-    block_on(scan_root(&*f.file_access, &*f.store, "root-1", None, None)).unwrap();
     block_on_pool(&f, async_refresh(&f, false)).unwrap();
-    {
-        let log = f.log.borrow();
-        assert!(log.scanned.is_empty() && log.metadata_tracks.is_empty() && log.lyrics_matches.is_empty());
-        assert_eq!(log.sync_calls, 0, "a refresh that is itself a sync's reload must not start another sync");
-    }
+    assert_eq!(f.log.borrow().sync_calls, 0, "a refresh that is itself a sync's reload must not start another sync");
     block_on_pool(&f, async_refresh(&f, true)).unwrap();
     assert_eq!(f.log.borrow().sync_calls, 1, "checked in last, in the background");
 }
@@ -757,12 +645,10 @@ fn block_on_pool<T: 'static>(f: &Fixture, future: Pin<Box<dyn Future<Output = T>
 mod actions;
 
 #[test]
-fn a_rescan_reads_the_folder_again_where_a_refresh_does_not() {
+fn a_rescan_checks_in_with_the_server_where_a_refresh_does_not() {
     let f = fixture();
     block_on(f.app.refresh_library(false)).unwrap();
-    f.log.borrow_mut().scanned.clear();
-    block_on(f.app.refresh_library(false)).unwrap();
-    assert!(!f.log.borrow().scanned.contains(&"root-1".to_owned()));
+    assert_eq!(f.log.borrow().sync_calls, 0);
     block_on(f.app.rescan_root("root-1")).unwrap();
-    assert!(f.log.borrow().scanned.contains(&"root-1".to_owned()));
+    assert_eq!(f.log.borrow().sync_calls, 1);
 }

@@ -112,6 +112,7 @@ impl TextInput {
         }
     }
 
+    #[allow(dead_code)] // No screen needs it at present.
     pub fn multiline(mut self) -> Self {
         self.multiline = true;
         self

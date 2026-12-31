@@ -1,11 +1,8 @@
 use std::future::Future;
 
-use std::sync::Arc;
-
 use beatseam_core::audio::MediaBytes;
 use beatseam_core::file_access::{CallOptions, DirectoryEntry, FileAccess, FileAccessError, FileRef, GrantedRoot, LyricsAnswer, RootKind};
 use beatseam_core::library_store::LibraryStore;
-use beatseam_core::offline::LocalMatches;
 use beatseam_core::offline::{BackendError, OfflineBackend, OfflineLibrary, OfflineRuntime, OfflineSource};
 
 /// An operation that only makes sense with local folders (granting a folder, editing an .m3u8 in place, ...).
@@ -71,6 +68,12 @@ pub struct ServerFileAccess<V, O> {
     offline: O,
 }
 
+impl<V: ServerLink, O: OfflineAccess> ServerFileAccess<V, O> {
+    pub fn new(link: V, offline: O) -> Self {
+        Self { link, offline }
+    }
+}
+
 impl<V: ServerLink, O: OfflineAccess> FileAccess for ServerFileAccess<V, O> {
     async fn request_root(&self, _kind: RootKind) -> Result<Option<GrantedRoot>, FileAccessError> {
         Err(unsupported("Adding a folder"))
@@ -121,105 +124,9 @@ impl<V: ServerLink, O: OfflineAccess> FileAccess for ServerFileAccess<V, O> {
     async fn write_file_text(&self, _root_id: &str, _relative_path: &str, _contents: &str) -> Result<(), FileAccessError> {
         Err(unsupported("Editing playlist files"))
     }
-}
 
-/// The file access the app uses: local folders normally, the server's library once signed in. Decided per call, so signing in
-/// or out takes effect immediately without rebuilding anything.
-pub struct ModeAwareFileAccess<L, V, O> {
-    local: L,
-    server: ServerFileAccess<V, O>,
-    matches: Arc<LocalMatches>,
-}
-
-impl<L, V, O> ModeAwareFileAccess<L, V, O> {
-    pub fn new(local: L, link: V, offline: O) -> Self {
-        Self { local, server: ServerFileAccess { link, offline }, matches: Arc::default() }
-    }
-
-    /// Server tracks listed in `matches` are read from the local file instead.
-    pub fn with_local_matches(mut self, matches: Arc<LocalMatches>) -> Self {
-        self.matches = matches;
-        self
-    }
-}
-
-impl<L: FileAccess, V: ServerLink, O: OfflineAccess> ModeAwareFileAccess<L, V, O> {
-    fn active(&self) -> bool {
-        self.server.link.is_active()
-    }
-}
-
-impl<L: FileAccess, V: ServerLink, O: OfflineAccess> FileAccess for ModeAwareFileAccess<L, V, O> {
-    async fn request_root(&self, kind: RootKind) -> Result<Option<GrantedRoot>, FileAccessError> {
-        if self.active() { self.server.request_root(kind).await } else { self.local.request_root(kind).await }
-    }
-
-    async fn list_granted_roots(&self) -> Result<Vec<GrantedRoot>, FileAccessError> {
-        if self.active() { self.server.list_granted_roots().await } else { self.local.list_granted_roots().await }
-    }
-
-    async fn revoke_root(&self, root_id: &str) -> Result<(), FileAccessError> {
-        if self.active() { self.server.revoke_root(root_id).await } else { self.local.revoke_root(root_id).await }
-    }
-
-    async fn list_directory(&self, root_id: &str, relative_path: Option<&str>, opts: CallOptions) -> Result<Vec<DirectoryEntry>, FileAccessError> {
-        if self.active() {
-            self.server.list_directory(root_id, relative_path, opts).await
-        } else {
-            self.local.list_directory(root_id, relative_path, opts).await
-        }
-    }
-
-    async fn open_media(&self, file: &FileRef) -> Option<Box<dyn MediaBytes>> {
-        if !self.active() {
-            return self.local.open_media(file).await;
-        }
-        if let Some(copy) = self.matches.get(&file.id)
-            && let Some(media) = self.local.open_media(&copy).await
-            && media.byte_len() == Some(copy.size_bytes)
-        {
-            return Some(media);
-        }
-        self.server.open_media(file).await
-    }
-
-    async fn read_file_bytes(&self, file: &FileRef, opts: CallOptions) -> Result<Vec<u8>, FileAccessError> {
-        if !self.active() {
-            return self.local.read_file_bytes(file, opts).await;
-        }
-        if let Some(copy) = self.matches.get(&file.id)
-            && let Ok(bytes) = self.local.read_file_bytes(&copy, opts).await
-            && bytes.len() as u64 == copy.size_bytes
-        {
-            return Ok(bytes);
-        }
-        self.server.read_file_bytes(file, opts).await
-    }
-
-    async fn read_file_text(&self, file: &FileRef, opts: CallOptions) -> Result<String, FileAccessError> {
-        if self.active() { self.server.read_file_text(file, opts).await } else { self.local.read_file_text(file, opts).await }
-    }
-
-    async fn write_file_text(&self, root_id: &str, relative_path: &str, contents: &str) -> Result<(), FileAccessError> {
-        if self.active() {
-            self.server.write_file_text(root_id, relative_path, contents).await
-        } else {
-            self.local.write_file_text(root_id, relative_path, contents).await
-        }
-    }
-
-    /// Only meaningful for local folders (and the legacy web server): metadata comes from the sync in server mode.
-    fn stream_url(&self, file: &FileRef) -> Option<String> {
-        if self.active() { None } else { self.local.stream_url(file) }
-    }
-
-    async fn content_hash(&self, file: &FileRef) -> Result<Option<String>, FileAccessError> {
-        if self.active() { Ok(None) } else { self.local.content_hash(file).await }
-    }
-
-    /// The server matched and parsed the lyrics; signed out, the local .lrc files are read as before (no say).
     async fn load_lyrics(&self, track_file_id: &str) -> Result<LyricsAnswer, FileAccessError> {
-        if self.active() { self.server.link.lyrics_for(track_file_id).await } else { Ok(LyricsAnswer::NoSay) }
+        self.link.lyrics_for(track_file_id).await
     }
 }
 
@@ -228,7 +135,6 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
-    use beatseam_core::file_access::MemoryFileAccess;
     use beatseam_core::http::block_on;
 
     use super::*;
@@ -276,64 +182,14 @@ mod tests {
         FileRef { id: "a".into(), name: "a.mp3".into(), relative_path: "a.mp3".into(), size_bytes: 1, last_modified_ms: 1.0 }
     }
 
-    fn setup(has: bool, keep: bool) -> (ModeAwareFileAccess<MemoryFileAccess, Link, Rc<Stored>>, Link) {
+    fn setup(has: bool, keep: bool) -> (ServerFileAccess<Link, Rc<Stored>>, Link) {
         let link = Link { active: Rc::new(Cell::new(true)), streamed: Rc::default() };
         let stored = Rc::new(Stored { has: Cell::new(has), keep_on_play: Cell::new(keep) });
-        (ModeAwareFileAccess::new(MemoryFileAccess::new([("a.mp3", "local")]), link.clone(), stored), link)
+        (ServerFileAccess::new(link.clone(), stored), link)
     }
 
     fn bytes(fa: &impl FileAccess) -> Vec<u8> {
         block_on(fa.read_file_bytes(&file(), CallOptions::default())).unwrap()
-    }
-
-    #[test]
-    fn a_matching_local_file_is_read_instead_of_the_server() {
-        block_on(async {
-            use beatseam_core::library_store::{LibraryStore, MemoryLibraryStore, TrackRecord};
-            use beatseam_core::metadata::TrackMetadata;
-
-            let store = MemoryLibraryStore::new();
-            store
-                .upsert_track(TrackRecord {
-                    file_id: "s:a".into(),
-                    root_id: "server".into(),
-                    relative_path: "a.mp3".into(),
-                    size_bytes: 5,
-                    last_modified_ms: 0.0,
-                    missing: false,
-                })
-                .await
-                .unwrap();
-            store
-                .put_metadata(TrackMetadata {
-                    file_id: "s:a".into(),
-                    title: None,
-                    artists: Vec::new(),
-                    album: None,
-                    duration_seconds: None,
-                    size_bytes: 5,
-                    last_modified_ms: 0.0,
-                    parser_version: 1,
-                    content_hash: Some("local".into()),
-                })
-                .await
-                .unwrap();
-            let folder = || {
-                MemoryFileAccess::new([("music/a.mp3", "local")]).with_roots([GrantedRoot {
-                    id: "root".into(),
-                    display_name: "music".into(),
-                    kind: RootKind::Library,
-                    removable: true,
-                }])
-            };
-            let matches = Arc::new(LocalMatches::default());
-            matches.refresh(&store, &folder(), &["server".to_owned()], |_| async { Some("local".to_owned()) }).await.unwrap();
-
-            let access =
-                ModeAwareFileAccess::new(folder(), Link { active: Rc::new(Cell::new(true)), streamed: Rc::default() }, NoOffline).with_local_matches(matches);
-            let file = FileRef { id: "s:a".into(), name: "a.mp3".into(), relative_path: "a.mp3".into(), size_bytes: 5, last_modified_ms: 0.0 };
-            assert_eq!(access.read_file_bytes(&file, CallOptions::default()).await.unwrap(), b"local");
-        });
     }
 
     #[test]
@@ -352,18 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn the_mode_is_decided_per_call() {
-        let (fa, link) = setup(false, false);
-        assert_eq!(block_on(fa.list_granted_roots()).unwrap()[0].id, "server-root");
-        assert_eq!(block_on(fa.load_lyrics("a")).unwrap(), LyricsAnswer::NoLyrics);
-        link.active.set(false);
-        assert_eq!(bytes(&fa), b"local");
-        assert_eq!(block_on(fa.load_lyrics("a")).unwrap(), LyricsAnswer::NoSay);
-        assert_eq!(block_on(fa.content_hash(&file())).unwrap(), None);
-    }
-
-    #[test]
-    fn folder_operations_are_refused_in_server_mode_with_a_message() {
+    fn folder_operations_are_refused_with_a_message() {
         let (fa, _) = setup(false, false);
         assert_eq!(
             block_on(fa.request_root(RootKind::Library)).unwrap_err().to_string(),

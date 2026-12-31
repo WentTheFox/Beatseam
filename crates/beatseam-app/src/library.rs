@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use beatseam_core::file_access::GrantedRoot;
-use beatseam_core::library_store::{LyricsScope, PlaylistRecord, TrackRecord};
+use beatseam_core::library_store::{PlaylistRecord, TrackRecord};
 
 /// The serializable form held in state - tracks as a list, looked up by id through [`RootWithLibrary`].
 #[derive(Clone, Debug, PartialEq)]
@@ -29,7 +29,7 @@ impl From<&LibraryRootData> for RootWithLibrary {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LibraryState {
-    /// Every granted root, including lyrics-only ones.
+    /// Every root of the library.
     pub granted_roots: Vec<GrantedRoot>,
     /// Scanned data for the library-kind roots only.
     pub roots: Vec<LibraryRootData>,
@@ -39,9 +39,6 @@ pub struct LibraryState {
     pub is_loading_roots: bool,
     /// Tracks whose file failed to open this session.
     pub missing_file_ids: Vec<String>,
-    pub lyrics_scopes: Vec<LyricsScope>,
-    /// `None` until known. Seeded from last launch's final count, then ticked live.
-    pub matched_lyrics_count: Option<u32>,
     /// The direct-action error banner (add folder, rescan, etc.); one-off playback errors go to notifications instead.
     pub error: Option<String>,
     /// Once-per-launch guard for pruning orphaned root data: cheap insurance, not worth a full scan on every manual refresh.
@@ -50,16 +47,7 @@ pub struct LibraryState {
 
 impl Default for LibraryState {
     fn default() -> Self {
-        Self {
-            granted_roots: Vec::new(),
-            roots: Vec::new(),
-            is_loading_roots: true,
-            missing_file_ids: Vec::new(),
-            lyrics_scopes: Vec::new(),
-            matched_lyrics_count: None,
-            error: None,
-            orphan_prune_started: false,
-        }
+        Self { granted_roots: Vec::new(), roots: Vec::new(), is_loading_roots: true, missing_file_ids: Vec::new(), error: None, orphan_prune_started: false }
     }
 }
 
@@ -80,21 +68,6 @@ impl LibraryState {
 
     pub fn orphan_prune_started(&mut self) {
         self.orphan_prune_started = true;
-    }
-
-    pub fn lyrics_scopes_loaded(&mut self, scopes: Vec<LyricsScope>) {
-        self.lyrics_scopes = scopes;
-    }
-
-    pub fn matched_lyrics_count_set(&mut self, count: Option<u32>) {
-        self.matched_lyrics_count = count;
-    }
-
-    /// The match pass found a track without a match: tick the optimistic count down (never below 0).
-    pub fn matched_lyrics_count_decremented(&mut self) {
-        if let Some(count) = &mut self.matched_lyrics_count {
-            *count = count.saturating_sub(1);
-        }
     }
 
     pub fn library_error_set(&mut self, error: Option<String>) {
@@ -168,23 +141,11 @@ mod tests {
     }
 
     #[test]
-    fn the_optimistic_lyrics_count_ticks_down_but_never_below_zero_or_from_unknown() {
-        let mut state = LibraryState::default();
-        state.matched_lyrics_count_decremented();
-        assert_eq!(state.matched_lyrics_count, None);
-        state.matched_lyrics_count_set(Some(1));
-        state.matched_lyrics_count_decremented();
-        state.matched_lyrics_count_decremented();
-        assert_eq!(state.matched_lyrics_count, Some(0));
-    }
-
-    #[test]
     fn simple_setters_store_what_they_are_given() {
         let mut state = LibraryState::default();
         state.granted_roots_loaded(vec![root("r")]);
-        state.lyrics_scopes_loaded(vec![LyricsScope { root_id: "r".into(), relative_path: "L".into() }]);
         state.library_error_set(Some("boom".into()));
         state.orphan_prune_started();
-        assert_eq!((state.granted_roots.len(), state.lyrics_scopes.len(), state.error.as_deref(), state.orphan_prune_started), (1, 1, Some("boom"), true));
+        assert_eq!((state.granted_roots.len(), state.error.as_deref(), state.orphan_prune_started), (1, Some("boom"), true));
     }
 }

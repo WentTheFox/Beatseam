@@ -146,13 +146,7 @@ pub struct TrackListModel {
     pub toolbar: Vec<Control>,
 }
 
-pub fn build_track_list(
-    tracks: &[TrackRecord],
-    details: &TrackDetailsMap,
-    opts: &TrackListOptions<'_>,
-    allow_edit_raw: bool,
-    allow_rename_delete: bool,
-) -> TrackListModel {
+pub fn build_track_list(tracks: &[TrackRecord], details: &TrackDetailsMap, opts: &TrackListOptions<'_>, allow_rename_delete: bool) -> TrackListModel {
     let rows: Vec<TrackRowModel> = tracks.iter().map(|t| build_track_row(t, details.get(&t.file_id), opts)).collect();
     let mut toolbar = Vec::new();
     if opts.allow_reorder {
@@ -160,9 +154,6 @@ pub fn build_track_list(
             let count = opts.selected_file_ids.map_or(0, HashSet::len);
             toolbar.push(Control::new("Cancel", Some(Icon::Close), Action::ToggleReorderMode));
             toolbar.push(Control::new("Remove", Some(Icon::Delete), Action::RemoveSelectedTracks).enabled(count > 0));
-            if allow_edit_raw {
-                toolbar.push(Control::new("Edit raw", Some(Icon::Edit), Action::EditRawPlaylist));
-            }
         } else {
             toolbar.push(Control::new("Reorder", Some(Icon::SwapVertical), Action::ToggleReorderMode));
         }
@@ -248,12 +239,12 @@ mod tests {
     fn reorder_toolbar_shows_selected_count_and_disables_remove_when_empty() {
         let tracks = vec![track("t", "a.mp3")];
         let opts = TrackListOptions { allow_reorder: true, reorder_mode: false, ..Default::default() };
-        let list = build_track_list(&tracks, &TrackDetailsMap::new(), &opts, true, false);
+        let list = build_track_list(&tracks, &TrackDetailsMap::new(), &opts, false);
         assert_eq!(list.toolbar.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Reorder"]);
         assert_eq!(list.search_placeholder, "Search tracks.");
         let selected = HashSet::new();
         let opts = TrackListOptions { allow_reorder: true, reorder_mode: true, selected_file_ids: Some(&selected), ..Default::default() };
-        let list = build_track_list(&tracks, &TrackDetailsMap::new(), &opts, true, false);
+        let list = build_track_list(&tracks, &TrackDetailsMap::new(), &opts, false);
         assert_eq!(list.selected_count_label.as_deref(), Some("0 selected"));
         assert_eq!(list.toolbar[1].action, Action::RemoveSelectedTracks);
         assert!(!list.toolbar[1].enabled);

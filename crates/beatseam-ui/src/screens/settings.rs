@@ -24,9 +24,6 @@ pub(crate) fn render_settings<H: UiHost + 'static>(
 
     if let Some(server) = &model.server_row {
         sections.push(nav_row(weak, "settings-server", server.label, server.value.clone(), server.action.clone(), palette, server.action_label_hint()));
-        if let Some(hint) = model.server_hint {
-            sections.push(caption_text(hint, palette.text_alpha(0.6)));
-        }
         sections.push(top_bar_divider(palette));
     }
 

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use beatseam_viewmodel::{Action, AppViewModel, RawPlaylist, ScreenModel, ViewportTier};
+use beatseam_viewmodel::{Action, AppViewModel, ScreenModel, ViewportTier};
 use gpui::{
     App, AppContext, ClickEvent, Context, Entity, FocusHandle, Focusable, IntoElement, Render, Role, SharedString, WeakEntity, Window, div, prelude::*, px,
 };
@@ -25,6 +25,8 @@ pub struct BeatseamAppView<H: UiHost + 'static> {
     pub seek_slider: Entity<Slider>,
     pub volume_slider: Entity<Slider>,
     pub crossfade_slider: Entity<Slider>,
+    /// Narrows the lyrics picker's list.
+    lyrics_search_input: Entity<TextInput>,
     pub lyrics_menu_open: bool,
     pub reset_confirm_open: bool,
     dialog: Option<Dialog>,
@@ -32,6 +34,8 @@ pub struct BeatseamAppView<H: UiHost + 'static> {
     dialog_focus: FocusHandle,
     /// The dialog just opened, so its text field takes the keyboard on the next frame.
     focus_dialog: bool,
+    /// Likewise for the lyrics picker's search box.
+    focus_lyrics_search: bool,
 }
 
 impl<H: UiHost + 'static> BeatseamAppView<H> {
@@ -40,6 +44,7 @@ impl<H: UiHost + 'static> BeatseamAppView<H> {
         let host = Rc::new(RefCell::new(host));
         let search_input = cx.new(|cx| TextInput::new("Search tracks.", cx).with_label("Search tracks"));
         let server_address_input = cx.new(|cx| TextInput::new("https://music.example.com", cx).with_label("Server address"));
+        let lyrics_search_input = cx.new(|cx| TextInput::new("Search by filename\u{2026}", cx).with_label("Search by filename"));
         let seek_slider = cx.new(|cx| Slider::new("seek-slider", "Seek", 0.0, 0.0, 1.0, cx));
         let volume_slider = cx.new(|cx| Slider::new("volume-slider", "Volume", 0.25, 0.0, 1.0, cx));
         let crossfade_slider = cx.new(|cx| Slider::new("crossfade-slider", "Crossfade duration", 5.0, 0.0, 30.0, cx));
@@ -49,10 +54,12 @@ impl<H: UiHost + 'static> BeatseamAppView<H> {
             host: host_for_view,
             search_input,
             server_address_input,
+            lyrics_search_input,
             lyrics_menu_open: false,
             reset_confirm_open: false,
             dialog: None,
             focus_dialog: false,
+            focus_lyrics_search: false,
             seek_slider,
             volume_slider,
             crossfade_slider,
@@ -66,7 +73,6 @@ impl<H: UiHost + 'static> BeatseamAppView<H> {
                     cx.background_executor().timer(Duration::from_millis(50)).await;
                     let result = this.update(cx, |view, cx| {
                         view.host.borrow_mut().pump();
-                        view.poll_dialog(cx);
                         view.sync_inputs(cx);
                         cx.notify();
                     });
@@ -139,6 +145,7 @@ impl<H: UiHost + 'static> BeatseamAppView<H> {
             input.set_value(&query, cx);
             input.set_colors(palette.text, palette.text_alpha(0.45), palette.accent);
         });
+        self.lyrics_search_input.update(cx, |input, _| input.set_colors(palette.text, palette.text_alpha(0.45), palette.accent));
         if let Some(address) = address {
             self.server_address_input.update(cx, |input, cx| {
                 input.set_value(&address, cx);
@@ -176,59 +183,16 @@ impl<H: UiHost + 'static> BeatseamAppView<H> {
         });
     }
 
-    fn prompt_folder(&mut self, cx: &mut Context<Self>, lyrics: bool) {
-        let receiver = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(if lyrics { "Choose a lyrics folder".into() } else { "Choose a music folder".into() }),
-        });
-        cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                let _ = this.update(cx, |view, cx| {
-                    if lyrics {
-                        view.host.borrow_mut().add_lyrics_folder_path(path);
-                    } else {
-                        view.host.borrow_mut().add_folder_path(path);
-                    }
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
-    }
-
-    fn prompt_lyrics_file(&mut self, cx: &mut Context<Self>) {
-        let receiver =
-            cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose a lyrics file".into()) });
-        cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                let _ = this.update(cx, |view, cx| {
-                    view.host.borrow_mut().pick_lyrics_file_path(path);
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
-    }
-
     fn open_dialog(&mut self, dialog: Dialog, cx: &mut Context<Self>) {
         self.dialog = Some(dialog);
         self.focus_dialog = true;
         cx.notify();
     }
 
-    fn text_field(&self, label: &str, value: &str, multiline: bool, cx: &mut Context<Self>) -> Entity<TextInput> {
+    fn text_field(&self, label: &str, value: &str, cx: &mut Context<Self>) -> Entity<TextInput> {
         let palette = Palette::from_colors(self.host.borrow().model().colors);
         cx.new(|cx| {
             let mut input = TextInput::new("", cx).with_label(label);
-            if multiline {
-                input = input.multiline();
-            }
             input.set_value(value, cx);
             input.set_colors(palette.text, palette.text_alpha(0.45), palette.accent);
             input
@@ -240,88 +204,45 @@ impl<H: UiHost + 'static> BeatseamAppView<H> {
         cx.notify();
     }
 
-    /// Escape, which must not throw away edits to a file.
+    /// Escape.
     pub(crate) fn dismiss_dialog(&mut self, cx: &mut Context<Self>) {
-        if let Some(Dialog::EditRaw { playlist, input, .. }) = &self.dialog
-            && input.read(cx).value() != playlist.text
-        {
-            return;
-        }
         self.close_dialog(cx);
     }
 
     pub(crate) fn confirm_dialog(&mut self, cx: &mut Context<Self>) {
         match &mut self.dialog {
-            Some(Dialog::NewPlaylist(input)) => {
+            Some(Dialog::New(input)) => {
                 let name = input.read(cx).value().to_owned();
                 if name.trim().is_empty() {
                     return;
                 }
                 self.host.borrow_mut().create_user_playlist(name);
             }
-            Some(Dialog::RenamePlaylist(input)) => {
+            Some(Dialog::Rename(input)) => {
                 let name = input.read(cx).value().to_owned();
                 if name.trim().is_empty() {
                     return;
                 }
                 self.host.borrow_mut().rename_playlist(name);
             }
-            Some(Dialog::DeletePlaylist(_)) => self.host.borrow_mut().dispatch(Action::DeletePlaylist),
-            // Stays open until the write has succeeded, so a failure loses nothing.
-            Some(Dialog::EditRaw { playlist, input, saving, error }) => {
-                if !*saving {
-                    *saving = true;
-                    *error = None;
-                    let text = input.read(cx).value().to_owned();
-                    self.host.borrow_mut().save_raw_playlist(RawPlaylist { text, ..playlist.clone() });
-                }
-                cx.notify();
-                return;
-            }
+            Some(Dialog::Delete(_)) => self.host.borrow_mut().dispatch(Action::DeletePlaylist),
             None => {}
         }
         self.close_dialog(cx);
     }
 
-    /// Opens the raw editor once its file has been read, and closes it once it has been written.
-    fn poll_dialog(&mut self, cx: &mut Context<Self>) {
-        let loaded = self.host.borrow_mut().take_raw_playlist();
-        match loaded {
-            Some(Ok(playlist)) => {
-                let input = self.text_field("Playlist file", &playlist.text, true, cx);
-                self.open_dialog(Dialog::EditRaw { playlist, input, saving: false, error: None }, cx);
-            }
-            Some(Err(message)) => self.host.borrow_mut().report_error("Edit raw playlist", &message),
-            None => {}
-        }
-        let saved = self.host.borrow_mut().take_raw_save();
-        match (saved, &mut self.dialog) {
-            (Some(Ok(())), Some(Dialog::EditRaw { .. })) => self.close_dialog(cx),
-            (Some(Err(message)), Some(Dialog::EditRaw { saving, error, .. })) => {
-                *saving = false;
-                *error = Some(message);
-                cx.notify();
-            }
-            _ => {}
-        }
-    }
-
     pub fn act(&mut self, action: Action, cx: &mut Context<Self>) {
-        // Actions the view itself can complete with platform services (the system browser, the file dialog)
+        // Actions the view itself can complete (the system browser, a dialog)
         // never reach the host; everything else is dispatched as-is.
         match &action {
-            Action::StartCreatePlaylist { .. } if self.host.borrow().user_playlists_active() => {
-                let input = self.text_field("Playlist name", "", false, cx);
-                self.open_dialog(Dialog::NewPlaylist(input), cx);
+            Action::StartCreatePlaylist { .. } => {
+                let input = self.text_field("Playlist name", "", cx);
+                self.open_dialog(Dialog::New(input), cx);
                 return;
             }
             Action::RenamePlaylist | Action::DeletePlaylist => {
                 let Some(name) = self.host.borrow().model().playlist.map(|p| p.title) else { return };
-                let dialog = if action == Action::DeletePlaylist {
-                    Dialog::DeletePlaylist(name)
-                } else {
-                    Dialog::RenamePlaylist(self.text_field("Playlist name", &name, false, cx))
-                };
+                let dialog = if action == Action::DeletePlaylist { Dialog::Delete(name) } else { Dialog::Rename(self.text_field("Playlist name", &name, cx)) };
                 self.open_dialog(dialog, cx);
                 return;
             }
@@ -329,40 +250,11 @@ impl<H: UiHost + 'static> BeatseamAppView<H> {
                 cx.open_url(url);
                 return;
             }
-            Action::AddFolder => {
-                self.prompt_folder(cx, false);
-                return;
-            }
-            Action::AddLyricsFolder | Action::AddLyricsFolderScope => {
-                self.prompt_folder(cx, true);
-                return;
-            }
-            Action::OpenLyricsPicker => {
-                self.prompt_lyrics_file(cx);
-                return;
-            }
-            Action::StartCreatePlaylist { root_id } => {
-                let root_id = root_id.clone();
-                let receiver = cx.prompt_for_paths(gpui::PathPromptOptions {
-                    files: false,
-                    directories: true,
-                    multiple: false,
-                    prompt: Some("Choose a folder to make a playlist from".into()),
-                });
-                cx.spawn(async move |this, cx| {
-                    if let Ok(Ok(Some(paths))) = receiver.await
-                        && let Some(path) = paths.into_iter().next()
-                    {
-                        let _ = this.update(cx, |view, cx| {
-                            view.host.borrow_mut().create_playlist_folder(root_id, path);
-                            cx.notify();
-                        });
-                    }
-                })
-                .detach();
-                return;
-            }
             _ => {}
+        }
+        if action == Action::OpenLyricsPicker {
+            self.lyrics_search_input.update(cx, |input, cx| input.set_value("", cx));
+            self.focus_lyrics_search = true;
         }
         match &action {
             Action::CloseResetConfirm => {
@@ -509,18 +401,22 @@ impl<H: UiHost + 'static> Render for BeatseamAppView<H> {
             host.pump();
             host.model()
         };
-        self.poll_dialog(cx);
         if self.focus_dialog {
             match &self.dialog {
-                Some(Dialog::NewPlaylist(input) | Dialog::RenamePlaylist(input) | Dialog::EditRaw { input, .. }) => {
+                Some(Dialog::New(input) | Dialog::Rename(input)) => {
                     let handle = input.focus_handle(cx);
                     window.focus(&handle, cx);
                 }
-                Some(Dialog::DeletePlaylist(_)) => window.focus(&self.dialog_focus, cx),
+                Some(Dialog::Delete(_)) => window.focus(&self.dialog_focus, cx),
                 None => {}
             }
         }
         self.focus_dialog = false;
+        if self.focus_lyrics_search && model.lyrics_picker.is_some() {
+            let handle = self.lyrics_search_input.focus_handle(cx);
+            window.focus(&handle, cx);
+            self.focus_lyrics_search = false;
+        }
         request_frame_if_animating(&model, window);
         let palette = Palette::from_colors(model.colors);
         let weak = cx.entity().downgrade();
@@ -677,6 +573,10 @@ impl<H: UiHost + 'static> Render for BeatseamAppView<H> {
         }
         if let Some(sync) = &model.lyrics_sync {
             layers.push(render_lyrics_sync(sync, &model, &palette, &weak));
+        }
+        if let Some(picker) = &model.lyrics_picker {
+            let query = self.lyrics_search_input.read(cx).value().to_owned();
+            layers.push(render_lyrics_picker(picker, &self.lyrics_search_input, &query, &palette, &weak));
         }
         if self.lyrics_menu_open
             && let Some(menu) = &model.header.lyrics_menu

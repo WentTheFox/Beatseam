@@ -7,7 +7,6 @@ description = "Desktop (Windows/Linux/macOS) platform services for beatseam-core
 
 [dependencies]
 beatseam-core = { path = "../beatseam-core" }
-beatseam-native = { path = "../beatseam-native" }
 beatseam-audio = { path = "../beatseam-audio" }
 beatseam-server-mode = { path = "../beatseam-server-mode" }
 cpal = "0.18"

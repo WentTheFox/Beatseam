@@ -3,7 +3,7 @@
 use beatseam_viewmodel::{AppViewModel, Icon};
 use gpui::{AnyElement, IntoElement, Role, WeakEntity, div, prelude::*, px};
 
-use crate::app_view::{BeatseamAppView, UiHost, button, click_action, icon_button};
+use crate::app_view::{BeatseamAppView, UiHost, click_action, icon_button};
 use crate::theme::Palette;
 use crate::widgets::*;
 
@@ -150,19 +150,6 @@ pub(crate) fn render_library_pane<H: UiHost + 'static>(model: &AppViewModel, pal
                 None,
             ));
         }
-        if let Some(remove) = &root.remove_root {
-            header_actions.push(icon_button(
-                weak,
-                format!("remove-root-{}", root.root_id),
-                &remove.label,
-                Icon::Delete,
-                Some(remove.action.clone()),
-                remove.enabled,
-                palette,
-                16.0,
-                Some(palette.error),
-            ));
-        }
         sections.push(
             div()
                 .w_full()
@@ -185,48 +172,6 @@ pub(crate) fn render_library_pane<H: UiHost + 'static>(model: &AppViewModel, pal
         );
     }
 
-    if !library.lyrics_scopes.is_empty() {
-        let mut scope_rows: Vec<AnyElement> = Vec::new();
-        for scope in &library.lyrics_scopes {
-            scope_rows.push(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(8.0))
-                    .px(px(10.0))
-                    .py(px(7.0))
-                    .rounded(px(8.0))
-                    .bg(palette.surface)
-                    .child(icon_element(Icon::Subtitles, palette.text_alpha(0.7), 16.0))
-                    .child(div().flex_1().min_w(px(0.0)).truncate().child(scope.label.clone()))
-                    .child(icon_button(
-                        weak,
-                        format!("remove-scope-{}-{}", scope.root_id, scope.relative_path),
-                        &scope.remove.label,
-                        Icon::Close,
-                        Some(scope.remove.action.clone()),
-                        scope.remove.enabled,
-                        palette,
-                        14.0,
-                        None,
-                    ))
-                    .into_any_element(),
-            );
-        }
-        sections.push(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .child(section_title("Lyrics folders", palette))
-                .child(div().flex().flex_col().gap(px(4.0)).children(scope_rows))
-                .into_any_element(),
-        );
-    }
-
     let mut column: Vec<AnyElement> = Vec::new();
     column.push(
         div()
@@ -241,36 +186,8 @@ pub(crate) fn render_library_pane<H: UiHost + 'static>(model: &AppViewModel, pal
     );
     column.extend(sections);
     if library.roots.is_empty() && !library.is_loading_roots && library.error.is_none() && library.continue_elsewhere.is_empty() {
-        column.push(
-            div()
-                .w_full()
-                .py(px(24.0))
-                .text_center()
-                .text_color(palette.text_alpha(0.6))
-                .child("No folders yet. Add one to start listening.")
-                .into_any_element(),
-        );
+        column.push(div().w_full().py(px(24.0)).text_center().text_color(palette.text_alpha(0.6)).child("Nothing in the library yet.").into_any_element());
     }
-    if let Some(add) = &library.add_folder {
-        let label = if library.add_folder_busy { library.add_folder_busy_label } else { add.label.as_str() };
-        column.push(
-            div()
-                .flex()
-                .justify_center()
-                .child(button(
-                    weak,
-                    "add-folder",
-                    label,
-                    Some(Icon::FolderMusic),
-                    Some(add.action.clone()),
-                    add.enabled && !library.add_folder_busy,
-                    palette,
-                    true,
-                ))
-                .into_any_element(),
-        );
-    }
-
     div()
         .w_full()
         .max_w(px(beatseam_viewmodel::tokens::spacing::MAX_CONTENT_WIDTH))

@@ -32,8 +32,8 @@ import uniffi.beatseam_viewmodel.ViewportTier
 
 @Composable
 fun AppShell(store: AppStore) {
-    var picking by remember { mutableStateOf<PickRequest?>(null) }
-    val ui = remember(store) { UiActions(store) { picking = it } }
+    var namingPlaylist by remember { mutableStateOf(false) }
+    val ui = remember(store) { UiActions(store) { namingPlaylist = true } }
     val model = store.model
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = maxWidth.value
@@ -48,7 +48,7 @@ fun AppShell(store: AppStore) {
                     Screens(model, store, ui)
                 }
             }
-            picking?.let { FolderPicker(it) { picking = null } }
+            if (namingPlaylist) NewPlaylistDialog(store.core::createUserPlaylist) { namingPlaylist = false }
         }
     }
 }
@@ -100,6 +100,7 @@ private fun MainScreen(model: AppViewModel, store: AppStore, ui: UiActions) {
         model.serverScreen?.let { Layer { ServerScreen(it, ui) } }
     }
     model.lyricsSync?.let { Layer { LyricsSyncScreen(it, ui) } }
+    model.lyricsPicker?.let { Layer { LyricsPickerScreen(it, ui) } }
     if (model.notificationsOpen) NotificationsSheet(model.notifications, ui)
 }
 

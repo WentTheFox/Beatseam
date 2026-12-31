@@ -994,7 +994,6 @@ dependencies = [
  "beatseam-core",
  "beatseam-native",
  "beatseam-server-mode",
- "beatseam-tags",
  "beatseam-viewmodel",
  "platform-desktop",
  "platform-web",
@@ -6993,7 +6992,6 @@ version = "0.0.0"
 dependencies = [
  "beatseam-audio",
  "beatseam-core",
- "beatseam-native",
  "beatseam-server-mode",
  "cpal",
  "getrandom 0.3.4",

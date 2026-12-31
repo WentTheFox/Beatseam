@@ -40,8 +40,6 @@ pub struct AppExtras {
     pub settled_next_file_id: Option<String>,
     pub remote_playback: Vec<RemotePlayback>,
     pub server_status: Option<ServerStatus>,
-    pub scanning_root_ids: HashSet<String>,
-    pub is_adding_folder: bool,
     pub continue_error: Option<String>,
     pub lyrics_error: Option<String>,
 }

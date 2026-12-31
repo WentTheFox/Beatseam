@@ -9,14 +9,6 @@ use beatseam_core::file_access::GrantedRoot;
 use beatseam_core::library_store::{PlaylistRecord, TrackRecord};
 use beatseam_core::playlist::{Position, move_within};
 
-/// The folder a new playlist will be created from, once the folder browser has picked one.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CreatePlaylistTarget {
-    pub root_id: String,
-    pub folder_relative_path: String,
-    pub folder_display_name: String,
-}
-
 /// A playlist as opened on screen (or playing): a self-contained snapshot, not ids to look up. The playlist can be virtual
 /// (Unplaylisted, Now Playing), and Unplaylisted's tracks include freshly-discovered ones the library slice doesn't have yet,
 /// so the snapshot carries its own tracks.
@@ -47,13 +39,6 @@ pub enum ScreenState {
     Playlist(PlaylistContext),
 }
 
-/// The "Edit raw" overlay's target - only ever a real, file-backed playlist.
-#[derive(Clone, Debug, PartialEq)]
-pub struct EditingPlaylistFile {
-    pub root: GrantedRoot,
-    pub playlist: PlaylistRecord,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct NavigationState {
     pub settings_open: bool,
@@ -66,10 +51,6 @@ pub struct NavigationState {
     /// Lifted out of the lyrics section so the header menu can open them from outside Now Playing.
     pub lyrics_editor_open: bool,
     pub lyrics_picker_open: bool,
-    /// Step 1 of create-playlist: the root whose folder browser is showing.
-    pub create_playlist_root_id: Option<String>,
-    /// Step 2: the chosen folder, whose create-playlist screen is showing.
-    pub create_playlist_target: Option<CreatePlaylistTarget>,
     /// Whichever screen is currently OPEN.
     pub screen: ScreenState,
     /// Which real playlist is actually playing (not necessarily `screen`: the person may have navigated back to the library while
@@ -77,7 +58,6 @@ pub struct NavigationState {
     /// freshly-resumed session with no tap yet still needs it for the "Now Playing" automatic row and for shuffle to switch to
     /// it. `None` only before that restore has resolved.
     pub playing_context: Option<PlaylistContext>,
-    pub editing_playlist_file: Option<EditingPlaylistFile>,
     /// The track an "add to playlist" tap on an Unplaylisted row is offering to add.
     pub add_to_playlist_track: Option<TrackRecord>,
     /// True while the Unplaylisted directory walk for the open screen is in flight.
@@ -95,11 +75,8 @@ impl Default for NavigationState {
             now_playing_open: false,
             lyrics_editor_open: false,
             lyrics_picker_open: false,
-            create_playlist_root_id: None,
-            create_playlist_target: None,
             screen: ScreenState::Library,
             playing_context: None,
-            editing_playlist_file: None,
             add_to_playlist_track: None,
             is_finding_unplaylisted: false,
             unplaylisted_request_id: 0,
@@ -156,22 +133,6 @@ impl NavigationState {
     pub fn lyrics_picker_opened_from_menu(&mut self) {
         self.lyrics_picker_open = true;
         self.now_playing_open = true;
-    }
-
-    pub fn create_playlist_started(&mut self, root_id: String) {
-        self.create_playlist_root_id = Some(root_id);
-    }
-
-    /// The folder browser's pick: moves from step 1 to step 2.
-    pub fn create_playlist_folder_chosen(&mut self, target: CreatePlaylistTarget) {
-        self.create_playlist_root_id = None;
-        self.create_playlist_target = Some(target);
-    }
-
-    /// Cancelling or finishing at either step ends the whole flow.
-    pub fn create_playlist_ended(&mut self) {
-        self.create_playlist_root_id = None;
-        self.create_playlist_target = None;
     }
 
     pub fn library_screen_opened(&mut self) {
@@ -253,10 +214,6 @@ impl NavigationState {
         self.playing_context = Some(playing);
     }
 
-    pub fn editing_playlist_file_set(&mut self, target: Option<EditingPlaylistFile>) {
-        self.editing_playlist_file = target;
-    }
-
     pub fn add_to_playlist_track_set(&mut self, track: Option<TrackRecord>) {
         self.add_to_playlist_track = track;
     }
@@ -313,7 +270,7 @@ mod tests {
     fn starts_with_everything_closed() {
         let state = NavigationState::default();
         assert!(!state.settings_open && !state.now_playing_open && !state.lyrics_editor_open && !state.is_finding_unplaylisted);
-        assert_eq!((state.screen.clone(), state.playing_context.clone(), state.create_playlist_root_id.clone()), (ScreenState::Library, None, None));
+        assert_eq!((state.screen.clone(), state.playing_context.clone()), (ScreenState::Library, None));
     }
 
     #[test]
@@ -345,21 +302,6 @@ mod tests {
         state.lyrics_editor_open_changed(false);
         state.lyrics_picker_open_changed(true);
         assert!(!state.lyrics_editor_open && state.lyrics_picker_open);
-    }
-
-    #[test]
-    fn the_create_playlist_flow_goes_pick_a_root_choose_a_folder_end_and_cancelling_ends_it() {
-        let mut state = NavigationState::default();
-        state.create_playlist_started("r1".into());
-        assert_eq!(state.create_playlist_root_id.as_deref(), Some("r1"));
-        let target = CreatePlaylistTarget { root_id: "r1".into(), folder_relative_path: "Rock".into(), folder_display_name: "Rock".into() };
-        state.create_playlist_folder_chosen(target.clone());
-        assert_eq!((state.create_playlist_root_id.clone(), state.create_playlist_target.clone()), (None, Some(target)));
-        state.create_playlist_ended();
-        assert!(state.create_playlist_target.is_none());
-        state.create_playlist_started("r1".into());
-        state.create_playlist_ended();
-        assert!(state.create_playlist_root_id.is_none());
     }
 
     #[test]
@@ -449,10 +391,8 @@ mod tests {
         assert_eq!(c.tracks_by_id()["b"].file_id, "b");
         let mut state = NavigationState::default();
         state.add_to_playlist_track_set(Some(track("a")));
-        state.editing_playlist_file_set(Some(EditingPlaylistFile { root: root(), playlist: playlist("p1", &[]) }));
-        assert!(state.add_to_playlist_track.is_some() && state.editing_playlist_file.is_some());
+        assert!(state.add_to_playlist_track.is_some());
         state.add_to_playlist_track_set(None);
-        state.editing_playlist_file_set(None);
-        assert!(state.add_to_playlist_track.is_none() && state.editing_playlist_file.is_none());
+        assert!(state.add_to_playlist_track.is_none());
     }
 }
