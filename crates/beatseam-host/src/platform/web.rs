@@ -1,4 +1,4 @@
-//! The browser: the server's library over `fetch`, held in memory, decoded and played by Web Audio through our mixer.
+//! The browser: the server's library over `fetch`, kept in SQLite, decoded and played by Web Audio through our mixer.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,8 +18,8 @@ pub(crate) type LocalFiles = platform_web::NoFiles;
 /// The server that served the page, signed in by its session cookie.
 pub(crate) const SAME_ORIGIN: bool = true;
 
-pub(crate) fn open_store(_data_dir: &Path) -> Result<Store, String> {
-    Ok(WebStore::new())
+pub(crate) async fn open_store(_data_dir: &Path) -> Result<Store, String> {
+    WebStore::open().await.map_err(|e| format!("The library database couldn't be opened: {e}"))
 }
 
 pub(crate) fn transport() -> Transport {

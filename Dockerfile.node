@@ -26,6 +26,7 @@ COPY patches ./patches
 # present before that command, not just after the full `COPY . .` below.
 COPY scripts ./scripts
 COPY apps/web/package.json apps/web/package.json
+COPY apps/web-shell/package.json apps/web-shell/package.json
 COPY apps/server/package.json apps/server/package.json
 COPY apps/mobile/package.json apps/mobile/package.json
 COPY packages/api/package.json packages/api/package.json

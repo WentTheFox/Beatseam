@@ -605,10 +605,12 @@ screen reader pass (NVDA or VoiceOver) matches today's app.
 `beatseam-server` serves through `BEATSEAM_WEB_DIST` (3.5 MB of wasm, 1.2 MB gzipped). Needs the `wasm-bindgen` CLI
 0.2.130. `beatseam-host` is shared with the native apps; what differs is in its `platform` module. Verified in Firefox
 against a local server: cookie sign-in and the redirect to `/login`, sync, playlists, search, playback, seek,
-auto-advance, artwork, settings, and a phone-sized window. Still to do:
+auto-advance, artwork, settings, and a phone-sized window. Done and still to do:
 
-- SQLite-wasm store: the library is held in memory and re-synced on every load. Only settings and the device id survive
-  a reload (`localStorage`), so the last track and position don't.
+- (done) The library store is SQLite-wasm on OPFS in a worker (`apps/web-shell/store-worker.js`), running the same
+  schema and SQL as the native apps (`beatseam-core/src/library_store/sql.rs`). A reload syncs only what changed and
+  restores the last track; play resumes from the saved position, though the bar reads 0:00 until then. One tab holds the
+  database, others keep their library in memory.
 - Streaming playback: each track is downloaded whole and decoded with `decodeAudioData` before it starts.
 - Browser-picked local folders, offline downloads, the lyrics sync editor.
 - Media Session (system media keys), keyboard shortcuts, drag and drop.

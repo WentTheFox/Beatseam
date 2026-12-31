@@ -170,7 +170,7 @@ impl Host {
 
     async fn boot_on(runtime: Arc<LocalRuntime>, config: HostConfig) -> Result<Self, String> {
         let HostConfig { data_dir, device_name, secrets, input_modality, cover_art } = config;
-        let store: Arc<PlatformStore> = Arc::new(platform::open_store(&data_dir)?);
+        let store: Arc<PlatformStore> = Arc::new(platform::open_store(&data_dir).await?);
         runtime.set_now(clock_ms());
         let folders = Folders::open(&data_dir);
 

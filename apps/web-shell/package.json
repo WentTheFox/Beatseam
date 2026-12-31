@@ -1,0 +1,9 @@
+{
+  "name": "@beatseam/web-shell",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Leptos web app's page. build.sh puts it together; this only lists what it takes from npm.",
+  "dependencies": {
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1"
+  }
+}
